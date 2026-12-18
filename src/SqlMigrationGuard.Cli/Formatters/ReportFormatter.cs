@@ -116,7 +116,7 @@ public static class ReportFormatter
                         {
                             name = "SqlMigrationGuard",
                             version = "1.0.0",
-                            informationUri = "https://github.com/pratikghag1089/SqlMigrationGuard",
+                            informationUri = "https://github.com/pratikcghag/SqlMigrationGuard",
                             rules = RuleCatalog.All.Select(r => new
                             {
                                 id = r.Metadata.Id,

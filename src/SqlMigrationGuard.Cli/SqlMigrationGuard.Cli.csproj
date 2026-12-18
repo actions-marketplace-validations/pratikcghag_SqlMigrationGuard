@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -14,8 +14,8 @@
     <Description>Static analyzer, CI gate (SARIF/Markdown), and MCP server that detects production SQL Server &amp; EF Core migration hazards before deployment.</Description>
     <PackageTags>efcore;sqlserver;migrations;static-analysis;sarif;mcp;dotnet-tool;devops</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/pratikghag1089/SqlMigrationGuard</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/pratikghag1089/SqlMigrationGuard</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/pratikcghag/SqlMigrationGuard</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/pratikcghag/SqlMigrationGuard</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>

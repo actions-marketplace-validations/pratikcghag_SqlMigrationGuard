@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-test-pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Restore & Build (Release)
+        run: dotnet build --configuration Release
+
+      - name: Run xUnit Test Suite
+        run: dotnet test --configuration Release --no-build --verbosity normal
+
+      - name: Pack NuGet Global Tool
+        run: dotnet pack src/SqlMigrationGuard.Cli/SqlMigrationGuard.Cli.csproj --configuration Release --no-build -o ./artifacts
+
+      - name: Smoke Test CLI (SARIF & Markdown output on samples)
+        run: |
+          dotnet run --project src/SqlMigrationGuard.Cli --configuration Release --no-build -- scan samples --format markdown --fail-on none
+          dotnet run --project src/SqlMigrationGuard.Cli --configuration Release --no-build -- scan samples --format sarif --fail-on none > report.sarif
+          test -s report.sarif

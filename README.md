@@ -34,8 +34,27 @@ dotnet run --project src/SqlMigrationGuard.Cli -- scan samples
 ```bash
 dotnet tool install --global SqlMigrationGuard
 
-# Run anywhere:
+# Scan a folder:
 sqlguard scan ./Migrations --format markdown --fail-on error
+
+# Scan ONLY newly added/modified migrations in a PR (ideal for legacy repos):
+sqlguard scan . --diff-base origin/main --format markdown --fail-on error
+
+# Filter by dialect (sqlserver | postgresql | all):
+sqlguard scan ./Migrations --dialect postgresql
+```
+
+### Configuration (`.sqlguard.json`)
+Drop a `.sqlguard.json` in your repo root (auto-discovered, or pass `--config`):
+```json
+{
+  "dialect": "sqlserver",
+  "excludePaths": ["LegacyMigrations/", "Archive/"],
+  "rules": {
+    "SMG005": "error",
+    "SMG013": "off"
+  }
+}
 ```
 
 ### Use in GitHub Actions (Code Scanning SARIF)
@@ -51,9 +70,10 @@ sqlguard scan ./Migrations --format markdown --fail-on error
 
 ### Use as an MCP Server (Claude Code / Cursor / AI Agents)
 `sqlguard mcp` starts a standard JSON-RPC 2.0 stdio MCP server exposing:
-- `scan_migration_path` — Scan a file or directory of migrations
-- `analyze_migration_snippet` — Analyze a raw EF Core C# or T-SQL snippet before writing it
-- `list_safety_rules` — Return the built-in `SMG001`–`SMG008` catalog
+- `scan_migration_path` — Scan a file or directory of migrations (respects `.sqlguard.json`)
+- `scan_git_diff` — Scan only newly added/modified migrations vs a git base ref (e.g. `origin/main`)
+- `analyze_migration_snippet` — Analyze a raw EF Core C# or SQL snippet (`sqlserver` / `postgresql`)
+- `list_safety_rules` — Return all 13 built-in rules (`SMG001`–`SMG013`)
 
 ```json
 {
@@ -68,18 +88,23 @@ sqlguard scan ./Migrations --format markdown --fail-on error
 
 ---
 
-## Built-In Safety Rules
+## Built-In Safety Rules (13 Rules)
 
-| Rule | Severity | What It Catches |
-| :--- | :--- | :--- |
-| `SMG001` | **Error** | Destructive `DROP TABLE` / `DropTable(...)` in forward migration |
-| `SMG002` | **Error** | Destructive `DROP COLUMN` / `DropColumn(...)` breaking rolling deploys |
-| `SMG003` | **Error** | `TRUNCATE TABLE` in migration script |
-| `SMG004` | **Error** | Non-nullable column added without `defaultValue` / `DEFAULT` |
-| `SMG005` | **Warning** | T-SQL `CREATE INDEX` without `WITH (ONLINE = ON)` |
-| `SMG006` | **Warning** | `ALTER COLUMN` / `AlterColumn<...>` lock / table-rebuild hazard |
-| `SMG007` | **Warning** | EF Core `AddForeignKey(...)` without a matching `CreateIndex(...)` |
-| `SMG008` | **Warning** | In-place `RenameTable` / `RenameColumn` / `sp_rename` breaking zero-downtime swaps |
+| Rule | Severity | Dialect | What It Catches |
+| :--- | :--- | :--- | :--- |
+| `SMG001` | **Error** | All | Destructive `DROP TABLE` / `DropTable(...)` in forward migration |
+| `SMG002` | **Error** | All | Destructive `DROP COLUMN` / `DropColumn(...)` breaking rolling deploys |
+| `SMG003` | **Error** | All | `TRUNCATE TABLE` in migration script |
+| `SMG004` | **Error** | All | Non-nullable column added without `defaultValue` / `DEFAULT` |
+| `SMG005` | **Warning** | SQL Server | T-SQL `CREATE INDEX` without `WITH (ONLINE = ON)` |
+| `SMG006` | **Warning** | All | `ALTER COLUMN` / `AlterColumn<...>` lock / table-rebuild hazard |
+| `SMG007` | **Warning** | All | EF Core `AddForeignKey(...)` without a matching `CreateIndex(...)` |
+| `SMG008` | **Warning** | All | In-place `RenameTable` / `RenameColumn` / `sp_rename` breaking zero-downtime swaps |
+| `SMG009` | **Warning** | PostgreSQL | PostgreSQL `CREATE INDEX` without `CONCURRENTLY` |
+| `SMG010` | **Error** | All | Unbounded `UPDATE` or `DELETE` without a `WHERE` clause |
+| `SMG011` | **Warning** | SQL Server | `ALTER TABLE ADD CONSTRAINT` without `WITH NOCHECK` (table-scan lock) |
+| `SMG012` | **Warning** | SQL Server | Dynamic SQL (`sp_executesql` / `EXEC(...)`) hiding schema mutations |
+| `SMG013` | **Info** | SQL Server | Multi-statement transactional T-SQL script missing `SET XACT_ABORT ON` |
 
 ### Inline Suppressions
 When a destructive change is intentional (e.g., Phase 2 of expand-and-contract), suppress a specific rule on the line above or inline:

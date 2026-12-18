@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.RegularExpressions;
+using SqlMigrationGuard.Core.Configuration;
 using SqlMigrationGuard.Core.Models;
 
 namespace SqlMigrationGuard.Core.Rules;
@@ -6,6 +8,7 @@ namespace SqlMigrationGuard.Core.Rules;
 public interface IMigrationRule
 {
     RuleMetadata Metadata { get; }
+    DatabaseDialect SupportedDialect => DatabaseDialect.All;
     IEnumerable<MigrationFinding> Evaluate(string filePath, string content, MigrationFileKind kind);
 }
 
@@ -20,7 +23,12 @@ public static class RuleCatalog
         new OfflineIndexCreationRule(),
         new AlterColumnLockHazardRule(),
         new ForeignKeyWithoutIndexRule(),
-        new RenameBreakingZeroDowntimeRule()
+        new RenameBreakingZeroDowntimeRule(),
+        new PostgresIndexWithoutConcurrentlyRule(),
+        new UnboundedUpdateOrDeleteRule(),
+        new AddConstraintWithoutNoCheckRule(),
+        new DynamicSqlExecutionRule(),
+        new MissingXactAbortRule()
     ];
 
     internal static int GetLineNumber(string content, int charIndex)
@@ -59,37 +67,87 @@ public static class RuleCatalog
     }
 
     /// <summary>
-    /// For EF Core migrations (.cs), restricts scanning to the Up(...) method body when present
-    /// so Down(...) rollback statements do not trigger false positives.
+    /// Blanks out line comments (// or --) and block comments (/* ... */) with spaces while preserving
+    /// exact line numbers and character offsets so commented-out DDL never causes false positives.
     /// </summary>
+    internal static string StripCommentsPreservingOffsets(string content, MigrationFileKind kind)
+    {
+        var sb = new StringBuilder(content.Length);
+        var i = 0;
+        var len = content.Length;
+
+        while (i < len)
+        {
+            // Block comment /* ... */
+            if (i + 1 < len && content[i] == '/' && content[i + 1] == '*')
+            {
+                sb.Append(' ').Append(' ');
+                i += 2;
+                while (i < len)
+                {
+                    if (i + 1 < len && content[i] == '*' && content[i + 1] == '/')
+                    {
+                        sb.Append(' ').Append(' ');
+                        i += 2;
+                        break;
+                    }
+                    sb.Append(content[i] == '\n' ? '\n' : ' ');
+                    i++;
+                }
+                continue;
+            }
+
+            // Line comment: // for C#, -- for SQL
+            var isLineComment = kind == MigrationFileKind.EfCoreMigration
+                ? (i + 1 < len && content[i] == '/' && content[i + 1] == '/')
+                : (i + 1 < len && content[i] == '-' && content[i + 1] == '-');
+
+            if (isLineComment)
+            {
+                while (i < len && content[i] != '\n')
+                {
+                    sb.Append(' ');
+                    i++;
+                }
+                continue;
+            }
+
+            sb.Append(content[i]);
+            i++;
+        }
+
+        return sb.ToString();
+    }
+
     internal static (string ScopeText, int BaseCharOffset) GetAnalysisScope(string content, MigrationFileKind kind)
     {
+        var sanitized = StripCommentsPreservingOffsets(content, kind);
         if (kind != MigrationFileKind.EfCoreMigration)
-            return (content, 0);
+            return (sanitized, 0);
 
-        var upMatch = Regex.Match(content, @"protected\s+override\s+void\s+Up\s*\(\s*MigrationBuilder\s+\w+\s*\)");
+        var upMatch = Regex.Match(sanitized, @"protected\s+override\s+void\s+Up\s*\(\s*MigrationBuilder\s+\w+\s*\)");
         if (!upMatch.Success)
-            return (content, 0);
+            return (sanitized, 0);
 
-        var openBrace = content.IndexOf('{', upMatch.Index + upMatch.Length);
+        var openBrace = sanitized.IndexOf('{', upMatch.Index + upMatch.Length);
         if (openBrace < 0)
-            return (content, 0);
+            return (sanitized, 0);
 
         var depth = 0;
-        for (var i = openBrace; i < content.Length; i++)
+        for (var i = openBrace; i < sanitized.Length; i++)
         {
-            if (content[i] == '{') depth++;
-            else if (content[i] == '}')
+            if (sanitized[i] == '{') depth++;
+            else if (sanitized[i] == '}')
             {
                 depth--;
                 if (depth == 0)
                 {
-                    return (content[openBrace..(i + 1)], openBrace);
+                    return (sanitized[openBrace..(i + 1)], openBrace);
                 }
             }
         }
 
-        return (content[openBrace..], openBrace);
+        return (sanitized[openBrace..], openBrace);
     }
 
     internal static IEnumerable<MigrationFinding> EvaluateRegex(
@@ -183,7 +241,7 @@ internal sealed class NonNullableColumnWithoutDefaultRule : IMigrationRule
         "SMG004",
         Severity.Error,
         "Non-nullable column added without default value",
-        "Adding a NOT NULL column without a default fails immediately on populated tables in SQL Server.",
+        "Adding a NOT NULL column without a default fails immediately on populated tables in SQL Server and PostgreSQL.",
         "Add the column as nullable first, backfill existing rows in batches, then add a DEFAULT constraint or alter to NOT NULL.");
 
     public IEnumerable<MigrationFinding> Evaluate(string filePath, string content, MigrationFileKind kind)
@@ -214,7 +272,7 @@ internal sealed class NonNullableColumnWithoutDefaultRule : IMigrationRule
             {
                 var col = m.Groups["col"].Value;
                 var isNotNull = Regex.IsMatch(col, @"\bNOT\s+NULL\b", RegexOptions.IgnoreCase);
-                var hasDefault = Regex.IsMatch(col, @"\bDEFAULT\b|\bIDENTITY\b", RegexOptions.IgnoreCase);
+                var hasDefault = Regex.IsMatch(col, @"\bDEFAULT\b|\bIDENTITY\b|\bGENERATED\b", RegexOptions.IgnoreCase);
                 if (!isNotNull || hasDefault) continue;
 
                 var line = RuleCatalog.GetLineNumber(content, offset + m.Index);
@@ -222,7 +280,7 @@ internal sealed class NonNullableColumnWithoutDefaultRule : IMigrationRule
 
                 yield return new MigrationFinding(
                     Metadata.Id, Metadata.DefaultSeverity, filePath, line, Metadata.Title,
-                    "T-SQL ALTER TABLE ADD defines a NOT NULL column without a DEFAULT constraint.",
+                    "SQL ALTER TABLE ADD defines a NOT NULL column without a DEFAULT constraint.",
                     Metadata.Remediation, RuleCatalog.GetLineSnippet(content, line));
             }
         }
@@ -233,10 +291,12 @@ internal sealed class OfflineIndexCreationRule : IMigrationRule
 {
     private static readonly Regex SqlCreateIndexPattern = new(@"\bCREATE\s+(?:UNIQUE\s+)?(?:NONCLUSTERED\s+)?INDEX\b(?<body>[^;]+);", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    public DatabaseDialect SupportedDialect => DatabaseDialect.SqlServer;
+
     public RuleMetadata Metadata { get; } = new(
         "SMG005",
         Severity.Warning,
-        "CREATE INDEX without ONLINE = ON",
+        "SQL Server CREATE INDEX without ONLINE = ON",
         "Creating an index offline in SQL Server blocks concurrent writes on large tables for the duration of the build.",
         "Add WITH (ONLINE = ON) on Azure SQL / SQL Server Enterprise, or schedule during a maintenance window.");
 
@@ -245,9 +305,11 @@ internal sealed class OfflineIndexCreationRule : IMigrationRule
         if (kind != MigrationFileKind.TSqlScript)
             yield break;
 
-        foreach (Match m in SqlCreateIndexPattern.Matches(content))
+        var (scope, _) = RuleCatalog.GetAnalysisScope(content, kind);
+        foreach (Match m in SqlCreateIndexPattern.Matches(scope))
         {
-            if (Regex.IsMatch(m.Groups["body"].Value, @"\bONLINE\s*=\s*ON\b", RegexOptions.IgnoreCase))
+            var body = m.Groups["body"].Value;
+            if (Regex.IsMatch(body, @"\bONLINE\s*=\s*ON\b|\bCONCURRENTLY\b", RegexOptions.IgnoreCase))
                 continue;
 
             var line = RuleCatalog.GetLineNumber(content, m.Index);
@@ -255,7 +317,7 @@ internal sealed class OfflineIndexCreationRule : IMigrationRule
 
             yield return new MigrationFinding(
                 Metadata.Id, Metadata.DefaultSeverity, filePath, line, Metadata.Title,
-                "CREATE INDEX statement omits WITH (ONLINE = ON), which can block table writes in production.",
+                "CREATE INDEX statement omits WITH (ONLINE = ON), which can block table writes in SQL Server.",
                 Metadata.Remediation, RuleCatalog.GetLineSnippet(content, line));
         }
     }
@@ -270,14 +332,14 @@ internal sealed class AlterColumnLockHazardRule : IMigrationRule
         "SMG006",
         Severity.Warning,
         "ALTER COLUMN lock / table-rebuild hazard",
-        "Changing a column's data type, length, or nullability can trigger a full table scan or Sch-M lock in SQL Server.",
-        "Verify whether the change is metadata-only in SQL Server; for type changes on large tables, use an expand-and-contract shadow column.");
+        "Changing a column's data type, length, or nullability can trigger a full table scan or Sch-M / ACCESS EXCLUSIVE lock.",
+        "Verify whether the change is metadata-only; for type changes on large tables, use an expand-and-contract shadow column.");
 
     public IEnumerable<MigrationFinding> Evaluate(string filePath, string content, MigrationFileKind kind) =>
         RuleCatalog.EvaluateRegex(
             Metadata, filePath, content, kind,
             kind == MigrationFileKind.EfCoreMigration ? EfPattern : SqlPattern,
-            _ => "Migration alters an existing column definition (verify Sch-M lock duration on production row counts).");
+            _ => "Migration alters an existing column definition (verify lock duration on production row counts).");
 }
 
 internal sealed class ForeignKeyWithoutIndexRule : IMigrationRule
@@ -288,7 +350,7 @@ internal sealed class ForeignKeyWithoutIndexRule : IMigrationRule
         "SMG007",
         Severity.Warning,
         "Foreign key added without a matching index",
-        "SQL Server does not automatically index foreign key columns; missing FK indexes cause full table scans on joins and parent deletes.",
+        "SQL Server and PostgreSQL do not automatically index foreign key columns; missing FK indexes cause full table scans on joins and parent deletes.",
         "Add a corresponding CreateIndex(...) on the foreign key column(s) in the same migration.");
 
     public IEnumerable<MigrationFinding> Evaluate(string filePath, string content, MigrationFileKind kind)
@@ -325,7 +387,7 @@ internal sealed class ForeignKeyWithoutIndexRule : IMigrationRule
 
 internal sealed class RenameBreakingZeroDowntimeRule : IMigrationRule
 {
-    private static readonly Regex SqlPattern = new(@"\bsp_rename\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex SqlPattern = new(@"\bsp_rename\b|\bRENAME\s+(?:TO|COLUMN)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex EfPattern = new(@"\.(RenameTable|RenameColumn)\s*\(", RegexOptions.Compiled);
 
     public RuleMetadata Metadata { get; } = new(
@@ -340,4 +402,167 @@ internal sealed class RenameBreakingZeroDowntimeRule : IMigrationRule
             Metadata, filePath, content, kind,
             kind == MigrationFileKind.EfCoreMigration ? EfPattern : SqlPattern,
             _ => "In-place table/column rename detected; verify zero-downtime compatibility.");
+}
+
+internal sealed class PostgresIndexWithoutConcurrentlyRule : IMigrationRule
+{
+    private static readonly Regex PgCreateIndexPattern = new(@"\bCREATE\s+(?:UNIQUE\s+)?INDEX\b(?<body>[^;]+);", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    public DatabaseDialect SupportedDialect => DatabaseDialect.PostgreSql;
+
+    public RuleMetadata Metadata { get; } = new(
+        "SMG009",
+        Severity.Warning,
+        "PostgreSQL CREATE INDEX without CONCURRENTLY",
+        "Standard CREATE INDEX in PostgreSQL acquires a SHARE lock that blocks all INSERT/UPDATE/DELETE operations until index creation completes.",
+        "Use CREATE INDEX CONCURRENTLY (outside a transaction block) on populated PostgreSQL tables.");
+
+    public IEnumerable<MigrationFinding> Evaluate(string filePath, string content, MigrationFileKind kind)
+    {
+        if (kind != MigrationFileKind.TSqlScript)
+            yield break;
+
+        var (scope, _) = RuleCatalog.GetAnalysisScope(content, kind);
+        foreach (Match m in PgCreateIndexPattern.Matches(scope))
+        {
+            var body = m.Groups["body"].Value;
+            if (Regex.IsMatch(body, @"\bCONCURRENTLY\b|\bONLINE\s*=\s*ON\b|\bNONCLUSTERED\b|\bCLUSTERED\b", RegexOptions.IgnoreCase))
+                continue;
+
+            var line = RuleCatalog.GetLineNumber(content, m.Index);
+            if (RuleCatalog.IsSuppressed(content, line, Metadata.Id)) continue;
+
+            yield return new MigrationFinding(
+                Metadata.Id, Metadata.DefaultSeverity, filePath, line, Metadata.Title,
+                "CREATE INDEX statement omits CONCURRENTLY, blocking concurrent writes on PostgreSQL tables.",
+                Metadata.Remediation, RuleCatalog.GetLineSnippet(content, line));
+        }
+    }
+}
+
+internal sealed class UnboundedUpdateOrDeleteRule : IMigrationRule
+{
+    private static readonly Regex Pattern = new(@"\b(?<verb>UPDATE\s+[\w\.\[\]""]+\s+SET\b|DELETE\s+FROM\s+[\w\.\[\]""]+)(?<body>[^;]*);", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    public RuleMetadata Metadata { get; } = new(
+        "SMG010",
+        Severity.Error,
+        "Unbounded UPDATE / DELETE without WHERE clause",
+        "An UPDATE or DELETE statement without a WHERE clause mutates or wipes every row in the table and can exhaust the transaction log.",
+        "Add an explicit WHERE filter or batch updates in chunks (e.g. TOP (10000)) with explicit targeting.");
+
+    public IEnumerable<MigrationFinding> Evaluate(string filePath, string content, MigrationFileKind kind)
+    {
+        if (kind != MigrationFileKind.TSqlScript)
+            yield break;
+
+        var (scope, _) = RuleCatalog.GetAnalysisScope(content, kind);
+        foreach (Match m in Pattern.Matches(scope))
+        {
+            if (Regex.IsMatch(m.Groups["body"].Value, @"\bWHERE\b", RegexOptions.IgnoreCase))
+                continue;
+
+            var line = RuleCatalog.GetLineNumber(content, m.Index);
+            if (RuleCatalog.IsSuppressed(content, line, Metadata.Id)) continue;
+
+            yield return new MigrationFinding(
+                Metadata.Id, Metadata.DefaultSeverity, filePath, line, Metadata.Title,
+                "Migration contains an UPDATE or DELETE statement with no WHERE clause.",
+                Metadata.Remediation, RuleCatalog.GetLineSnippet(content, line));
+        }
+    }
+}
+
+internal sealed class AddConstraintWithoutNoCheckRule : IMigrationRule
+{
+    private static readonly Regex Pattern = new(@"\bALTER\s+TABLE\s+[^\r\n;]+\bADD\s+CONSTRAINT\b(?<body>[^;]+);", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    public DatabaseDialect SupportedDialect => DatabaseDialect.SqlServer;
+
+    public RuleMetadata Metadata { get; } = new(
+        "SMG011",
+        Severity.Warning,
+        "ADD CONSTRAINT without WITH NOCHECK",
+        "Adding a CHECK or FOREIGN KEY constraint with validation scans the entire table under a schema-modification (Sch-M) lock in SQL Server.",
+        "Use ALTER TABLE ... WITH NOCHECK ADD CONSTRAINT ..., then run ALTER TABLE ... WITH CHECK CHECK CONSTRAINT ... separately.");
+
+    public IEnumerable<MigrationFinding> Evaluate(string filePath, string content, MigrationFileKind kind)
+    {
+        if (kind != MigrationFileKind.TSqlScript)
+            yield break;
+
+        var (scope, _) = RuleCatalog.GetAnalysisScope(content, kind);
+        foreach (Match m in Pattern.Matches(scope))
+        {
+            var full = m.Value;
+            if (Regex.IsMatch(full, @"\bWITH\s+NOCHECK\b|\bDEFAULT\b|\bPRIMARY\s+KEY\b", RegexOptions.IgnoreCase))
+                continue;
+
+            var line = RuleCatalog.GetLineNumber(content, m.Index);
+            if (RuleCatalog.IsSuppressed(content, line, Metadata.Id)) continue;
+
+            yield return new MigrationFinding(
+                Metadata.Id, Metadata.DefaultSeverity, filePath, line, Metadata.Title,
+                "ALTER TABLE ADD CONSTRAINT validates existing rows under a Sch-M lock (missing WITH NOCHECK).",
+                Metadata.Remediation, RuleCatalog.GetLineSnippet(content, line));
+        }
+    }
+}
+
+internal sealed class DynamicSqlExecutionRule : IMigrationRule
+{
+    private static readonly Regex Pattern = new(@"\bsp_executesql\b|\bEXEC\s*\(", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    public DatabaseDialect SupportedDialect => DatabaseDialect.SqlServer;
+
+    public RuleMetadata Metadata { get; } = new(
+        "SMG012",
+        Severity.Warning,
+        "Dynamic SQL execution inside migration",
+        "Dynamic SQL (sp_executesql / EXEC(...)) hides schema mutations from static analysis and code review.",
+        "Prefer explicit, static DDL statements in migrations so reviewers and automated gates can verify safety.");
+
+    public IEnumerable<MigrationFinding> Evaluate(string filePath, string content, MigrationFileKind kind) =>
+        kind == MigrationFileKind.TSqlScript
+            ? RuleCatalog.EvaluateRegex(Metadata, filePath, content, kind, Pattern,
+                _ => "Dynamic SQL execution detected inside migration script.")
+            : [];
+}
+
+internal sealed class MissingXactAbortRule : IMigrationRule
+{
+    private static readonly Regex DdlStatementPattern = new(@"\b(ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|CREATE\s+(?:UNIQUE\s+)?(?:NONCLUSTERED\s+)?INDEX)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    public DatabaseDialect SupportedDialect => DatabaseDialect.SqlServer;
+
+    public RuleMetadata Metadata { get; } = new(
+        "SMG013",
+        Severity.Info,
+        "Multi-statement T-SQL script missing SET XACT_ABORT ON",
+        "Without SET XACT_ABORT ON in SQL Server, a runtime error mid-batch can leave a transaction open or partially applied.",
+        "Add SET XACT_ABORT ON; at the top of multi-statement transactional T-SQL migration scripts.");
+
+    public IEnumerable<MigrationFinding> Evaluate(string filePath, string content, MigrationFileKind kind)
+    {
+        if (kind != MigrationFileKind.TSqlScript)
+            yield break;
+
+        var (scope, _) = RuleCatalog.GetAnalysisScope(content, kind);
+        if (Regex.IsMatch(scope, @"\bSET\s+XACT_ABORT\s+ON\b", RegexOptions.IgnoreCase))
+            yield break;
+
+        if (!Regex.IsMatch(scope, @"\bBEGIN\s+TRAN", RegexOptions.IgnoreCase))
+            yield break;
+
+        if (DdlStatementPattern.Matches(scope).Count < 2)
+            yield break;
+
+        if (RuleCatalog.IsSuppressed(content, 1, Metadata.Id))
+            yield break;
+
+        yield return new MigrationFinding(
+            Metadata.Id, Metadata.DefaultSeverity, filePath, 1, Metadata.Title,
+            "Multi-statement transactional T-SQL script does not enable SET XACT_ABORT ON.",
+            Metadata.Remediation, RuleCatalog.GetLineSnippet(content, 1));
+    }
 }

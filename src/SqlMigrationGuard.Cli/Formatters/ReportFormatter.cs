@@ -115,7 +115,7 @@ public static class ReportFormatter
                         driver = new
                         {
                             name = "SqlMigrationGuard",
-                            version = "1.0.0",
+                            version = "1.1.0",
                             informationUri = "https://github.com/pratikcghag/SqlMigrationGuard",
                             rules = RuleCatalog.All.Select(r => new
                             {

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using SqlMigrationGuard.Cli.Formatters;
 using SqlMigrationGuard.Core.Analyzers;
+using SqlMigrationGuard.Core.Configuration;
 using SqlMigrationGuard.Core.Models;
 using SqlMigrationGuard.Core.Rules;
 
@@ -57,7 +58,6 @@ public sealed class McpStdioServer(MigrationAnalyzer analyzer)
         if (string.IsNullOrWhiteSpace(method))
             return BuildError(id, -32600, "Invalid Request: missing method.");
 
-        // Notifications have no id and expect no response
         if (method.StartsWith("notifications/", StringComparison.Ordinal))
             return null;
 
@@ -67,7 +67,7 @@ public sealed class McpStdioServer(MigrationAnalyzer analyzer)
             {
                 protocolVersion = "2024-11-05",
                 capabilities = new { tools = new { } },
-                serverInfo = new { name = "SqlMigrationGuard", version = "1.0.0" }
+                serverInfo = new { name = "SqlMigrationGuard", version = "1.1.0" }
             }),
             "ping" => BuildResult(id, new { }),
             "tools/list" => BuildResult(id, new { tools = GetToolDefinitions() }),
@@ -86,6 +86,7 @@ public sealed class McpStdioServer(MigrationAnalyzer analyzer)
             string textResult = toolName switch
             {
                 "scan_migration_path" => RunScanPath(args),
+                "scan_git_diff" => RunScanGitDiff(args),
                 "analyze_migration_snippet" => RunAnalyzeSnippet(args),
                 "list_safety_rules" => RunListRules(),
                 _ => throw new ArgumentException($"Unknown tool: {toolName}")
@@ -122,22 +123,50 @@ public sealed class McpStdioServer(MigrationAnalyzer analyzer)
         return ReportFormatter.Format(report, format);
     }
 
+    private string RunScanGitDiff(JsonNode? args)
+    {
+        var repoPath = args?["repoPath"]?.GetValue<string>() ?? Directory.GetCurrentDirectory();
+        var diffBase = args?["diffBase"]?.GetValue<string>() ?? "origin/main";
+        var format = args?["format"]?.GetValue<string>() ?? "markdown";
+
+        var report = analyzer.AnalyzeGitDiff(repoPath, diffBase);
+        return ReportFormatter.Format(report, format);
+    }
+
     private string RunAnalyzeSnippet(JsonNode? args)
     {
         var code = args?["code"]?.GetValue<string>()
             ?? throw new ArgumentException("Required argument 'code' is missing.");
         var kindStr = args?["kind"]?.GetValue<string>() ?? "efcore";
+        var dialectStr = args?["dialect"]?.GetValue<string>() ?? "all";
         var kind = kindStr.Equals("sql", StringComparison.OrdinalIgnoreCase)
             ? MigrationFileKind.TSqlScript
             : MigrationFileKind.EfCoreMigration;
 
-        var findings = analyzer.AnalyzeContent(kind == MigrationFileKind.TSqlScript ? "snippet.sql" : "SnippetMigration.cs", code, kind);
+        var config = new SqlGuardConfig { Dialect = ParseDialect(dialectStr) };
+        var findings = analyzer.AnalyzeContent(kind == MigrationFileKind.TSqlScript ? "snippet.sql" : "SnippetMigration.cs", code, kind, config);
         var report = new AnalysisReport(["snippet"], findings);
         return ReportFormatter.Format(report, "markdown");
     }
 
+    private static DatabaseDialect ParseDialect(string dialect) =>
+        dialect.ToLowerInvariant() switch
+        {
+            "sqlserver" or "tsql" or "mssql" => DatabaseDialect.SqlServer,
+            "postgresql" or "postgres" or "pg" => DatabaseDialect.PostgreSql,
+            _ => DatabaseDialect.All
+        };
+
     private static string RunListRules() =>
-        JsonSerializer.Serialize(RuleCatalog.All.Select(r => r.Metadata), new JsonSerializerOptions
+        JsonSerializer.Serialize(RuleCatalog.All.Select(r => new
+        {
+            r.Metadata.Id,
+            severity = r.Metadata.DefaultSeverity.ToString().ToLowerInvariant(),
+            dialect = r.SupportedDialect.ToString().ToLowerInvariant(),
+            r.Metadata.Title,
+            r.Metadata.Description,
+            r.Metadata.Remediation
+        }), new JsonSerializerOptions
         {
             WriteIndented = true,
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase
@@ -148,7 +177,7 @@ public sealed class McpStdioServer(MigrationAnalyzer analyzer)
         new
         {
             name = "scan_migration_path",
-            description = "Scans a file or directory of EF Core (.cs) and T-SQL (.sql) migrations for production SQL Server hazards.",
+            description = "Scans a file or directory of EF Core (.cs) and SQL (.sql) migrations for production hazards (respects .sqlguard.json).",
             inputSchema = new
             {
                 type = "object",
@@ -162,15 +191,31 @@ public sealed class McpStdioServer(MigrationAnalyzer analyzer)
         },
         new
         {
-            name = "analyze_migration_snippet",
-            description = "Analyzes a raw EF Core C# migration or T-SQL snippet for destructive or locking SQL Server hazards.",
+            name = "scan_git_diff",
+            description = "Scans only newly added or modified migration files compared against a git base ref (e.g. origin/main).",
             inputSchema = new
             {
                 type = "object",
                 properties = new
                 {
-                    code = new { type = "string", description = "Raw EF Core migration C# code or T-SQL script." },
-                    kind = new { type = "string", description = "Snippet type: 'efcore' or 'sql' (default: efcore)." }
+                    repoPath = new { type = "string", description = "Path to git repository (defaults to current directory)." },
+                    diffBase = new { type = "string", description = "Git base ref to diff against (default: origin/main)." },
+                    format = new { type = "string", description = "Output format: markdown, text, json, or sarif (default: markdown)." }
+                }
+            }
+        },
+        new
+        {
+            name = "analyze_migration_snippet",
+            description = "Analyzes a raw EF Core C# migration or SQL snippet for destructive or locking hazards.",
+            inputSchema = new
+            {
+                type = "object",
+                properties = new
+                {
+                    code = new { type = "string", description = "Raw EF Core migration C# code or SQL script." },
+                    kind = new { type = "string", description = "Snippet type: 'efcore' or 'sql' (default: efcore)." },
+                    dialect = new { type = "string", description = "Database dialect: 'all', 'sqlserver', or 'postgresql' (default: all)." }
                 },
                 required = new[] { "code" }
             }
@@ -178,7 +223,7 @@ public sealed class McpStdioServer(MigrationAnalyzer analyzer)
         new
         {
             name = "list_safety_rules",
-            description = "Lists all built-in SqlMigrationGuard safety rules (SMG001-SMG008) with severities and remediation guidance.",
+            description = "Lists all 13 built-in SqlMigrationGuard safety rules (SMG001-SMG013) with severities, dialects, and remediation guidance.",
             inputSchema = new { type = "object", properties = new { } }
         }
     ];

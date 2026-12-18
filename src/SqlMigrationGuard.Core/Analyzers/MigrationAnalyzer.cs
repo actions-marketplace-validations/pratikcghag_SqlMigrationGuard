@@ -1,3 +1,4 @@
+using SqlMigrationGuard.Core.Configuration;
 using SqlMigrationGuard.Core.Models;
 using SqlMigrationGuard.Core.Rules;
 
@@ -12,31 +13,46 @@ public sealed class MigrationAnalyzer
         _rules = rules ?? RuleCatalog.All;
     }
 
-    public AnalysisReport AnalyzePath(string path)
+    public AnalysisReport AnalyzePath(string path, SqlGuardConfig? config = null)
     {
+        config ??= SqlGuardConfig.DiscoverOrDefault(path);
+
         if (File.Exists(path))
         {
-            var kind = DetectKind(path, File.ReadAllText(path));
-            if (kind is null)
-                return new AnalysisReport([], []);
-
-            var findings = AnalyzeContent(path, File.ReadAllText(path), kind.Value);
-            return new AnalysisReport([path], findings);
+            return AnalyzeFiles([path], config);
         }
 
         if (!Directory.Exists(path))
             throw new DirectoryNotFoundException($"Path not found: {path}");
 
+        var candidateFiles = Directory.EnumerateFiles(path, "*.*", SearchOption.AllDirectories)
+            .Where(f => !ShouldSkipPath(f))
+            .Where(f =>
+            {
+                var ext = Path.GetExtension(f);
+                return ext.Equals(".cs", StringComparison.OrdinalIgnoreCase)
+                    || ext.Equals(".sql", StringComparison.OrdinalIgnoreCase);
+            });
+
+        return AnalyzeFiles(candidateFiles, config);
+    }
+
+    public AnalysisReport AnalyzeGitDiff(string repoPath, string diffBase, SqlGuardConfig? config = null)
+    {
+        config ??= SqlGuardConfig.DiscoverOrDefault(repoPath);
+        var changedFiles = GitDiffResolver.GetChangedMigrationFiles(repoPath, diffBase);
+        return AnalyzeFiles(changedFiles, config);
+    }
+
+    public AnalysisReport AnalyzeFiles(IEnumerable<string> filePaths, SqlGuardConfig? config = null)
+    {
+        config ??= SqlGuardConfig.Default;
         var scannedFiles = new List<string>();
         var allFindings = new List<MigrationFinding>();
 
-        foreach (var file in Directory.EnumerateFiles(path, "*.*", SearchOption.AllDirectories))
+        foreach (var file in filePaths)
         {
-            if (ShouldSkipPath(file))
-                continue;
-
-            var ext = Path.GetExtension(file);
-            if (!ext.Equals(".cs", StringComparison.OrdinalIgnoreCase) && !ext.Equals(".sql", StringComparison.OrdinalIgnoreCase))
+            if (ShouldSkipPath(file) || config.IsPathExcluded(file) || !File.Exists(file))
                 continue;
 
             var content = File.ReadAllText(file);
@@ -45,7 +61,7 @@ public sealed class MigrationAnalyzer
                 continue;
 
             scannedFiles.Add(file);
-            allFindings.AddRange(AnalyzeContent(file, content, kind.Value));
+            allFindings.AddRange(AnalyzeContent(file, content, kind.Value, config));
         }
 
         var ordered = allFindings
@@ -57,12 +73,32 @@ public sealed class MigrationAnalyzer
         return new AnalysisReport(scannedFiles, ordered);
     }
 
-    public IReadOnlyList<MigrationFinding> AnalyzeContent(string fileName, string content, MigrationFileKind kind)
+    public IReadOnlyList<MigrationFinding> AnalyzeContent(
+        string fileName,
+        string content,
+        MigrationFileKind kind,
+        SqlGuardConfig? config = null)
     {
+        config ??= SqlGuardConfig.Default;
         var findings = new List<MigrationFinding>();
+
         foreach (var rule in _rules)
         {
-            findings.AddRange(rule.Evaluate(fileName, content, kind));
+            if (config.IsRuleDisabled(rule.Metadata.Id))
+                continue;
+
+            if (config.Dialect != DatabaseDialect.All
+                && rule.SupportedDialect != DatabaseDialect.All
+                && rule.SupportedDialect != config.Dialect)
+            {
+                continue;
+            }
+
+            var effectiveSeverity = config.ResolveSeverity(rule.Metadata.Id, rule.Metadata.DefaultSeverity);
+            foreach (var f in rule.Evaluate(fileName, content, kind))
+            {
+                findings.Add(f.Severity == effectiveSeverity ? f : f with { Severity = effectiveSeverity });
+            }
         }
 
         return findings

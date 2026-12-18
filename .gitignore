@@ -1,6 +1,7 @@
 bin/
 obj/
 artifacts/
+video/
 *.sarif
 .vs/
 .vscode/

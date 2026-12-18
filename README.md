@@ -6,6 +6,8 @@
 
 **Zero-dependency static analyzer, CI gate (SARIF / Markdown / JSON), and MCP server** that catches dangerous **SQL Server & EF Core migration hazards** before they lock production tables or break zero-downtime deployments.
 
+![SqlMigrationGuard Demo](docs/demo.gif)
+
 ---
 
 ## Why SqlMigrationGuard?

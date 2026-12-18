@@ -1,6 +1,7 @@
 # SqlMigrationGuard (`sqlguard`)
 
 [![CI](https://github.com/pratikcghag/SqlMigrationGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/pratikcghag/SqlMigrationGuard/actions/workflows/ci.yml)
+[![NuGet](https://img.shields.io/nuget/v/SqlMigrationGuard.svg)](https://www.nuget.org/packages/SqlMigrationGuard)
 [![.NET 9](https://img.shields.io/badge/.NET-9.0-512BD4)](https://dotnet.microsoft.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](LICENSE)
 
@@ -29,12 +30,11 @@ Every enterprise `.NET` + SQL Server team eventually gets burned by a "simple" m
 dotnet run --project src/SqlMigrationGuard.Cli -- scan samples
 ```
 
-### Build & Install as a `.NET` Global Tool
+### Install Globally from NuGet.org
 ```bash
-dotnet pack src/SqlMigrationGuard.Cli/SqlMigrationGuard.Cli.csproj -c Release -o ./artifacts
-dotnet tool install --global --add-source ./artifacts SqlMigrationGuard
+dotnet tool install --global SqlMigrationGuard
 
-# Now run anywhere:
+# Run anywhere:
 sqlguard scan ./Migrations --format markdown --fail-on error
 ```
 

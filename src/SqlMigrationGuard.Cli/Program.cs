@@ -17,7 +17,7 @@ if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
 
 if (args[0] is "-v" or "--version")
 {
-    Console.WriteLine("SqlMigrationGuard 2.0.0");
+    Console.WriteLine("SqlMigrationGuard 3.0.0");
     return 0;
 }
 
@@ -333,20 +333,20 @@ static SqlGuardConfig BuildConfig(string targetPath, string? configPath, string?
 static void PrintHelp()
 {
     Console.WriteLine("""
-        SqlMigrationGuard 2.0.0 — Roslyn + ScriptDom AST Migration Safety CLI, Planner & MCP Server
+        SqlMigrationGuard 3.0.0 — Roslyn + ScriptDom AST Migration Safety CLI, Timeline Engine, Planner & MCP Server
 
         Usage:
           sqlguard scan <path> [options]     Scan EF Core (.cs) and SQL (.sql) migrations
           sqlguard plan <path> [options]     Generate zero-downtime Expand-Contract plans for detected hazards
           sqlguard init [options]            Scaffold .sqlguard.json (and optional GitHub Actions SARIF workflow)
-          sqlguard rules                     List all 18 AST-backed safety rules (SMG001-SMG018)
+          sqlguard rules                     List all 20 AST-backed safety rules (SMG001-SMG020)
           sqlguard mcp                       Start the JSON-RPC 2.0 stdio MCP server for AI coding agents
 
         Options for scan / plan:
           --diff-base <git-ref>              Scan only newly added/modified migrations vs <git-ref> (e.g. origin/main)
           -c, --config <file>                Path to .sqlguard.json config file (auto-discovered by default)
           -d, --dialect <dialect>            Filter rules by dialect: all, sqlserver, postgresql (default: all)
-          -f, --format <fmt>                 Output format: text, json, markdown, sarif (default: text / markdown)
+          -f, --format <fmt>                 Output format: text, json, markdown, sarif, html (default: text / markdown)
           --fail-on <level>                  Exit code 1 threshold: error, warning, none (default: error)
           -o, --output <file>                Write report to file instead of stdout
 

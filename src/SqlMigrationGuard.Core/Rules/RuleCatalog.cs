@@ -35,7 +35,9 @@ public static class RuleCatalog
         new DropIndexLockHazardRule(),
         new UnbatchedDataMigrationRule(),
         new UnboundedMaxVarcharRule(),
-        new SelectStarInSchemaObjectRule()
+        new SelectStarInSchemaObjectRule(),
+        new DuplicateIndexRule(),
+        new MissingPrimaryKeyRule()
     ];
 
     public static IMigrationRule? FindById(string ruleId) =>
@@ -644,6 +646,80 @@ internal sealed class SelectStarInSchemaObjectRule : AstMigrationRule
             var finding = RuleCatalog.CreateFindingIfNotSuppressed(
                 Metadata, filePath, content, op.LineNumber,
                 $"SELECT * detected inside {op.Context}; specify explicit column names.");
+            if (finding is not null) yield return finding;
+        }
+    }
+}
+
+internal sealed class DuplicateIndexRule : AstMigrationRule
+{
+    public override RuleMetadata Metadata { get; } = new(
+        "SMG019",
+        Severity.Warning,
+        "Duplicate / redundant index on same table and columns",
+        "Creating an index on the exact same table and column list already indexed earlier wastes storage and slows down every INSERT/UPDATE/DELETE.",
+        "Reuse the existing index or consolidate covering INCLUDE columns instead of creating a duplicate index.");
+
+    public override IEnumerable<MigrationFinding> Evaluate(string filePath, string content, MigrationFileKind kind, ParsedMigration parsed)
+    {
+        var seenInCurrentFile = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var op in parsed.CreateIndexes)
+        {
+            var sig = SchemaTimeline.BuildIndexSignature(op.TableName, op.Columns);
+            if (string.IsNullOrEmpty(sig)) continue;
+
+            var priorSource = parsed.PriorTimeline?.FindDuplicateIndexSource(op.TableName, op.Columns);
+            if (priorSource is not null)
+            {
+                var finding = RuleCatalog.CreateFindingIfNotSuppressed(
+                    Metadata, filePath, content, op.LineNumber,
+                    $"Index on {sig} duplicates an index already defined in {priorSource}.");
+                if (finding is not null) yield return finding;
+                continue;
+            }
+
+            if (seenInCurrentFile.TryGetValue(sig, out var firstLine))
+            {
+                var finding = RuleCatalog.CreateFindingIfNotSuppressed(
+                    Metadata, filePath, content, op.LineNumber,
+                    $"Index on {sig} duplicates an index already defined earlier in this migration (line {firstLine}).");
+                if (finding is not null) yield return finding;
+                continue;
+            }
+
+            seenInCurrentFile[sig] = op.LineNumber;
+        }
+    }
+}
+
+internal sealed class MissingPrimaryKeyRule : AstMigrationRule
+{
+    public override RuleMetadata Metadata { get; } = new(
+        "SMG020",
+        Severity.Warning,
+        "CREATE TABLE missing PRIMARY KEY",
+        "Tables without a PRIMARY KEY become SQL Server heaps (causing forwarded-record fragmentation) and break logical replication / CDC in PostgreSQL and Azure SQL.",
+        "Define an explicit PRIMARY KEY constraint on every table created in migrations.");
+
+    public override IEnumerable<MigrationFinding> Evaluate(string filePath, string content, MigrationFileKind kind, ParsedMigration parsed)
+    {
+        foreach (var op in parsed.CreateTables)
+        {
+            if (op.HasPrimaryKey)
+                continue;
+
+            // Check if a PRIMARY KEY constraint was added later in the same migration on this table.
+            var hasLaterPk = parsed.AddConstraints.Any(c =>
+                c.IsPrimaryKeyOrDefault
+                && string.Equals(ParsedMigration.NormalizeIdentifier(c.TableName), ParsedMigration.NormalizeIdentifier(op.TableName), StringComparison.OrdinalIgnoreCase));
+            if (hasLaterPk)
+                continue;
+
+            var detail = string.IsNullOrEmpty(op.TableName)
+                ? "CREATE TABLE defines no PRIMARY KEY constraint."
+                : $"Table '{op.TableName}' is created without a PRIMARY KEY constraint.";
+            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail);
             if (finding is not null) yield return finding;
         }
     }

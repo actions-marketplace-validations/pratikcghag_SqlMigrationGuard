@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SqlMigrationGuard v3.0 — Roslyn + ScriptDom AST Migration Guard & MCP Server</title>
+  <style>
+    :root { --bg: #090e1a; --card: #111827; --border: #1f2937; --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 40px 24px 80px; }
+    h1 { font-size: 2.2rem; margin: 0 0 8px; }
+    .sub { color: var(--muted); font-size: 1.05rem; margin-bottom: 24px; }
+    .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 32px; }
+    .btn { background: var(--accent); color: #090e1a; padding: 10px 16px; border-radius: 8px; text-decoration: none; font-weight: 700; }
+    .btn.sec { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+    pre { background: #020617; border: 1px solid #1e293b; border-radius: 10px; padding: 16px; overflow-x: auto; font-size: 13.5px; }
+    .search { width: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-size: 15px; margin: 12px 0 20px; }
+    .rule { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; margin-bottom: 12px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; margin-right: 6px; }
+    .err { background: #7f1d1d; color: #fecaca; }
+    .warn { background: #78350f; color: #fde68a; }
+    .info { background: #1e3a8a; color: #bfdbfe; }
+    .dial { background: #1f2937; color: #cbd5e1; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>SqlMigrationGuard v3.0.0</h1>
+    <div class="sub">Roslyn + Microsoft ScriptDom AST migration analyzer, cross-migration schema timeline, Expand-Contract zero-downtime planner, GitHub Action &amp; MCP server for SQL Server, PostgreSQL &amp; EF Core.</div>
+    <div class="cta">
+      <a class="btn" href="https://www.nuget.org/packages/SqlMigrationGuard">NuGet Package</a>
+      <a class="btn sec" href="https://github.com/pratikcghag/SqlMigrationGuard">GitHub Repo</a>
+    </div>
+
+    <h2>Quickstart</h2>
+    <pre><code>dotnet tool install -g SqlMigrationGuard
+sqlguard init --dialect sqlserver --github-action
+sqlguard scan ./Migrations --diff-base origin/main --format html -o report.html
+sqlguard plan ./Migrations</code></pre>
+
+    <h2>GitHub Action</h2>
+    <pre><code>- uses: pratikcghag/SqlMigrationGuard@v3
+  with:
+    path: ./src
+    diff-base: origin/main
+    comment-on-pr: true
+    upload-sarif: true</code></pre>
+
+    <h2>Rule Reference (20 AST-Backed Rules)</h2>
+    <input id="q" class="search" type="search" placeholder="Filter rules by ID, SQL keyword, or dialect (e.g. SMG004, CONCURRENTLY, PRIMARY KEY)..." />
+    <div id="rules"></div>
+  </div>
+  <script>
+    const RULES = [
+      ["SMG001","Error","All","Destructive DROP TABLE detected","Use expand-and-contract: remove code references first, deploy, then drop in a follow-up migration."],
+      ["SMG002","Error","All","Destructive DROP COLUMN detected","Remove application reads/writes first so rolling pods don't fail, then drop in a later release."],
+      ["SMG003","Error","All","TRUNCATE TABLE detected","Acquires Sch-M lock and wipes data without row-level logging; use batched DELETE instead."],
+      ["SMG004","Error","All","Non-nullable column added without default","Context-aware: skips newly created tables. Add nullable first, backfill in batches, then alter to NOT NULL."],
+      ["SMG005","Warning","SQL Server","CREATE INDEX without ONLINE = ON","Add WITH (ONLINE = ON) on Azure SQL / Enterprise to avoid blocking writes."],
+      ["SMG006","Warning","All","ALTER COLUMN lock / table-rebuild hazard","Use an expand-and-contract shadow column for type changes on large production tables."],
+      ["SMG007","Warning","All","Foreign key added without matching index","Cross-migration timeline aware: add CreateIndex / CREATE INDEX on the FK column(s)."],
+      ["SMG008","Warning","All","In-place rename breaks zero-downtime deploys","Add new column/table, dual-write, switch reads, then drop the old name."],
+      ["SMG009","Warning","PostgreSQL","PostgreSQL CREATE INDEX without CONCURRENTLY","Use CREATE INDEX CONCURRENTLY outside a transaction block."],
+      ["SMG010","Error","All","Unbounded UPDATE / DELETE without WHERE","Add an explicit WHERE filter or batch with TOP (N)."],
+      ["SMG011","Warning","SQL Server","ADD CONSTRAINT without WITH NOCHECK","Use WITH NOCHECK ADD CONSTRAINT, then validate separately with WITH CHECK CHECK CONSTRAINT."],
+      ["SMG012","Warning","SQL Server","Dynamic SQL execution (sp_executesql / EXEC)","Prefer explicit static DDL so automated gates and reviewers can verify safety."],
+      ["SMG013","Info","SQL Server","Transactional T-SQL script missing SET XACT_ABORT ON","Add SET XACT_ABORT ON; at the top of multi-statement transactional scripts."],
+      ["SMG014","Info","SQL Server","Transactional DDL missing SET LOCK_TIMEOUT","Add SET LOCK_TIMEOUT 5000; to prevent cascading blocking chains."],
+      ["SMG015","Warning","All","DROP INDEX without ONLINE = ON / CONCURRENTLY","Verify index usage stats and drop online/concurrently."],
+      ["SMG016","Warning","All","Unbatched UPDATE / DELETE backfill","Batch updates with TOP (5000) loop to avoid transaction log bloat and lock escalation."],
+      ["SMG017","Info","All","Unbounded NVARCHAR(MAX) / VARCHAR(MAX) column","Specify an explicit MaxLength unless large payloads are truly required."],
+      ["SMG018","Warning","All","SELECT * in CREATE VIEW or INSERT ... SELECT","List columns explicitly so schema changes never silently break views or inserts."],
+      ["SMG019","Warning","All","Duplicate / redundant index across migrations","Cross-migration timeline detected an existing index on the exact same table and columns."],
+      ["SMG020","Warning","All","CREATE TABLE missing PRIMARY KEY","Define a PRIMARY KEY to prevent SQL Server heaps and PostgreSQL logical replication failures."]
+    ];
+    const el = document.getElementById("rules");
+    function render(filter = "") {
+      const f = filter.trim().toLowerCase();
+      el.innerHTML = RULES.filter(r => !f || r.join(" ").toLowerCase().includes(f)).map(([id, sev, dial, title, fix]) => {
+        const cls = sev === "Error" ? "err" : sev === "Warning" ? "warn" : "info";
+        return `<div class="rule" id="${id}"><div><span class="badge ${cls}">${sev}</span><span class="badge dial">${dial}</span><strong>${id}</strong> — ${title}</div><div style="color:#94a3b8;margin-top:6px">${fix}</div></div>`;
+      }).join("");
+    }
+    document.getElementById("q").addEventListener("input", e => render(e.target.value));
+    render();
+  </script>
+</body>
+</html>

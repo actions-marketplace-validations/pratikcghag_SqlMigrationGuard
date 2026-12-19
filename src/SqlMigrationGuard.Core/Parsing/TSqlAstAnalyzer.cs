@@ -110,10 +110,19 @@ public static class TSqlAstAnalyzer
             target.RecordCreatedTable(tableName, node.StartLine);
             target.RecordDdl(node.StartLine);
 
+            var hasPk = false;
+            if (node.Definition?.TableConstraints is not null)
+            {
+                hasPk = node.Definition.TableConstraints.OfType<UniqueConstraintDefinition>().Any(c => c.IsPrimaryKey);
+            }
+
             if (node.Definition?.ColumnDefinitions is not null)
             {
                 foreach (var col in node.Definition.ColumnDefinitions)
                 {
+                    if (col.Constraints.OfType<UniqueConstraintDefinition>().Any(c => c.IsPrimaryKey))
+                        hasPk = true;
+
                     if (IsUnboundedMaxType(col.DataType))
                     {
                         target.AddColumns.Add(new AddColumnOp(
@@ -127,6 +136,7 @@ public static class TSqlAstAnalyzer
                 }
             }
 
+            target.CreateTables.Add(new CreateTableOp(tableName ?? string.Empty, hasPk, node.StartLine));
             base.Visit(node);
         }
 

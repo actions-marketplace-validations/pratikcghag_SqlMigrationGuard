@@ -1,5 +1,6 @@
 using SqlMigrationGuard.Core.Configuration;
 using SqlMigrationGuard.Core.Models;
+using SqlMigrationGuard.Core.Parsing;
 using SqlMigrationGuard.Core.Rules;
 
 namespace SqlMigrationGuard.Core.Analyzers;
@@ -49,8 +50,14 @@ public sealed class MigrationAnalyzer
         config ??= SqlGuardConfig.Default;
         var scannedFiles = new List<string>();
         var allFindings = new List<MigrationFinding>();
+        var timeline = new SchemaTimeline();
 
-        foreach (var file in filePaths)
+        // Sort chronologically by filename so cross-migration schema timeline tracks tables & indexes in order.
+        var orderedFiles = filePaths
+            .OrderBy(f => Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)
+            .ThenBy(f => f, StringComparer.OrdinalIgnoreCase);
+
+        foreach (var file in orderedFiles)
         {
             if (ShouldSkipPath(file) || config.IsPathExcluded(file) || !File.Exists(file))
                 continue;
@@ -61,7 +68,10 @@ public sealed class MigrationAnalyzer
                 continue;
 
             scannedFiles.Add(file);
-            allFindings.AddRange(AnalyzeContent(file, content, kind.Value, config));
+            var parsed = RuleCatalog.ParseForKind(content, kind.Value);
+            parsed.PriorTimeline = timeline;
+            allFindings.AddRange(EvaluateParsed(file, content, kind.Value, parsed, config));
+            timeline.RecordMigration(file, parsed);
         }
 
         var ordered = allFindings
@@ -81,6 +91,16 @@ public sealed class MigrationAnalyzer
     {
         config ??= SqlGuardConfig.Default;
         var parsed = RuleCatalog.ParseForKind(content, kind);
+        return EvaluateParsed(fileName, content, kind, parsed, config);
+    }
+
+    private IReadOnlyList<MigrationFinding> EvaluateParsed(
+        string fileName,
+        string content,
+        MigrationFileKind kind,
+        ParsedMigration parsed,
+        SqlGuardConfig config)
+    {
         var findings = new List<MigrationFinding>();
 
         foreach (var rule in _rules)

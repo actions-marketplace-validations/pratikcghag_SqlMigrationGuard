@@ -13,11 +13,11 @@ public sealed class V20AstAndPlannerTests
     private readonly MigrationAnalyzer _analyzer = new();
 
     [Fact]
-    public void RuleCatalog_Has18AstBackedRules()
+    public void RuleCatalog_Has20AstBackedRules()
     {
-        Assert.Equal(18, RuleCatalog.All.Count);
+        Assert.Equal(20, RuleCatalog.All.Count);
         Assert.NotNull(RuleCatalog.FindById("SMG001"));
-        Assert.NotNull(RuleCatalog.FindById("SMG018"));
+        Assert.NotNull(RuleCatalog.FindById("SMG020"));
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public sealed class V20AstAndPlannerTests
         var server = new McpStdioServer(_analyzer);
 
         var initResp = server.HandleJsonRpcMessage("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}""");
-        Assert.Contains("2.0.0", initResp);
+        Assert.Contains("3.0.0", initResp);
 
         var listResp = server.HandleJsonRpcMessage("""{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""");
         Assert.Contains("plan_safe_migration", listResp);

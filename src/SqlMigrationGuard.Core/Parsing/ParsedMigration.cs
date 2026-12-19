@@ -1,5 +1,6 @@
 namespace SqlMigrationGuard.Core.Parsing;
 
+public sealed record CreateTableOp(string TableName, bool HasPrimaryKey, int LineNumber, bool FromEmbeddedSql = false);
 public sealed record DropTableOp(string TableName, int LineNumber, bool FromEmbeddedSql = false);
 public sealed record DropColumnOp(string? TableName, string? ColumnName, int LineNumber, bool FromEmbeddedSql = false);
 public sealed record DropIndexOp(string? IndexName, string? TableName, bool IsOnlineOrConcurrent, int LineNumber, bool FromEmbeddedSql = false);
@@ -24,6 +25,7 @@ public sealed class ParsedMigration
     public Dictionary<string, int> CreatedTableLines { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> IndexedColumns { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    public List<CreateTableOp> CreateTables { get; } = [];
     public List<DropTableOp> DropTables { get; } = [];
     public List<DropColumnOp> DropColumns { get; } = [];
     public List<DropIndexOp> DropIndexes { get; } = [];
@@ -44,6 +46,7 @@ public sealed class ParsedMigration
     public int DdlStatementCount { get; set; }
     public int FirstDdlLineNumber { get; set; }
     public bool UsedAstParser { get; set; }
+    public SchemaTimeline? PriorTimeline { get; set; }
 
     public void RecordCreatedTable(string? tableName, int lineNumber)
     {
@@ -78,7 +81,9 @@ public sealed class ParsedMigration
         var tbl = NormalizeIdentifier(tableName);
         if (!string.IsNullOrEmpty(tbl) && IndexedColumns.Contains($"{tbl}.{col}"))
             return true;
-        return IndexedColumns.Contains(col);
+        if (IndexedColumns.Contains(col))
+            return true;
+        return PriorTimeline?.IsColumnIndexed(tableName, columnName) == true;
     }
 
     public void RecordDdl(int lineNumber)
@@ -97,6 +102,7 @@ public sealed class ParsedMigration
         foreach (var idx in embedded.IndexedColumns)
             IndexedColumns.Add(idx);
 
+        CreateTables.AddRange(embedded.CreateTables.Select(x => x with { LineNumber = MapLine(x.LineNumber), FromEmbeddedSql = true }));
         DropTables.AddRange(embedded.DropTables.Select(x => x with { LineNumber = MapLine(x.LineNumber), FromEmbeddedSql = true }));
         DropColumns.AddRange(embedded.DropColumns.Select(x => x with { LineNumber = MapLine(x.LineNumber), FromEmbeddedSql = true }));
         DropIndexes.AddRange(embedded.DropIndexes.Select(x => x with { LineNumber = MapLine(x.LineNumber), FromEmbeddedSql = true }));

@@ -9,7 +9,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>sqlguard</ToolCommandName>
     <PackageId>SqlMigrationGuard</PackageId>
-    <Version>2.0.0</Version>
+    <Version>3.0.0</Version>
     <Authors>Pratik C. Ghag</Authors>
     <Description>Roslyn + Microsoft ScriptDom AST migration analyzer, Expand-Contract zero-downtime planner, SARIF CI gate, and MCP server for SQL Server, PostgreSQL &amp; EF Core.</Description>
     <PackageTags>efcore;sqlserver;postgresql;migrations;roslyn;scriptdom;static-analysis;sarif;mcp;dotnet-tool;devops</PackageTags>

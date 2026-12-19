@@ -68,7 +68,7 @@ public sealed class McpStdioServer(MigrationAnalyzer analyzer)
             {
                 protocolVersion = "2024-11-05",
                 capabilities = new { tools = new { } },
-                serverInfo = new { name = "SqlMigrationGuard", version = "2.0.0" }
+                serverInfo = new { name = "SqlMigrationGuard", version = "3.0.0" }
             }),
             "ping" => BuildResult(id, new { }),
             "tools/list" => BuildResult(id, new { tools = GetToolDefinitions() }),
@@ -301,7 +301,7 @@ public sealed class McpStdioServer(MigrationAnalyzer analyzer)
         new
         {
             name = "list_safety_rules",
-            description = "Lists all 18 built-in AST-backed SqlMigrationGuard safety rules (SMG001-SMG018) with severities, dialects, and remediation guidance.",
+            description = "Lists all 20 built-in AST-backed SqlMigrationGuard safety rules (SMG001-SMG020) with severities, dialects, and remediation guidance.",
             inputSchema = new { type = "object", properties = new { } }
         }
     ];

@@ -11,15 +11,24 @@
 
 ---
 
-## What's New in v2.0.0
+## What's New in v3.0.0
 
-- **Real AST Parsing (Roslyn + Microsoft ScriptDom):**
-  - Parses T-SQL via `Microsoft.SqlServer.TransactSql.ScriptDom` (zero false positives on comments, string literals, or multi-line DDL) with PostgreSQL-aware support for `CONCURRENTLY` and `RENAME COLUMN`.
-  - Parses EF Core C# migrations via Roslyn (`Microsoft.CodeAnalysis.CSharp`), walking `Up(MigrationBuilder)` invocations only and **extracting raw SQL strings from `migrationBuilder.Sql(...)`** to analyze them with ScriptDom.
-- **Stateful Schema Context:** Tracks tables and indexes created earlier in the same migration so `NOT NULL` on a brand-new table or an FK indexed in the same migration never triggers false positives.
-- **Expand-Contract Zero-Downtime Planner (`sqlguard plan`):** Generates copy-ready 3-phase **Expand -> Backfill -> Contract** plans for every detected hazard.
-- **1-Command Setup (`sqlguard init --github-action`):** Scaffolds `.sqlguard.json` and `.github/workflows/sqlguard.yml` (PR diff + SARIF Code Scanning gate).
-- **18 Built-in Rules (`SMG001`–`SMG018`) + 6 MCP Tools** (added `plan_safe_migration` and `explain_rule`).
+- **Cross-Migration Stateful Schema Timeline:** Tracks tables and indexes chronologically across your entire `Migrations/` folder so cross-file FK indexes never false-positive (`SMG007`) and duplicate indexes across migrations are caught automatically (`SMG019`).
+- **Official Reusable GitHub Action (`uses: pratikcghag/SqlMigrationGuard@v3`):** Scans PR diffs, posts Markdown summary comments, and outputs SARIF with `helpUri` links in 4 lines of YAML.
+- **Self-Contained HTML Risk Report (`--format html`):** Generates a standalone dark-mode dashboard with risk score and collapsible Expand-Contract plans.
+- **20 AST-Backed Rules (`SMG001`–`SMG020`):** Powered by **Roslyn** (`Microsoft.CodeAnalysis.CSharp`) + **Microsoft ScriptDom** (`Microsoft.SqlServer.TransactSql.ScriptDom`), including extracting raw SQL from `migrationBuilder.Sql(...)`, plus new `SMG019` (duplicate index) and `SMG020` (`CREATE TABLE` missing `PRIMARY KEY`).
+- **Searchable Rule Docs Site:** [pratikcghag.github.io/SqlMigrationGuard](https://pratikcghag.github.io/SqlMigrationGuard/)
+- **Expand-Contract Planner (`sqlguard plan`), 1-Command Setup (`sqlguard init --github-action`), and 6 MCP Tools** (`scan_migration_path`, `scan_git_diff`, `analyze_migration_snippet`, `plan_safe_migration`, `explain_rule`, `list_safety_rules`).
+
+### Use as a Reusable GitHub Action
+```yaml
+- uses: pratikcghag/SqlMigrationGuard@v3
+  with:
+    path: ./src
+    diff-base: origin/main
+    comment-on-pr: true
+    upload-sarif: true
+```
 
 ---
 
@@ -83,7 +92,7 @@ Drop a `.sqlguard.json` in your repo root (auto-discovered, or pass `--config`):
 
 ---
 
-## Built-In Safety Rules (18 AST-Backed Rules)
+## Built-In Safety Rules (20 AST-Backed Rules)
 
 | Rule | Severity | Dialect | What It Catches |
 | :--- | :--- | :--- | :--- |
@@ -105,6 +114,8 @@ Drop a `.sqlguard.json` in your repo root (auto-discovered, or pass `--config`):
 | `SMG016` | **Warning** | All | Unbatched `UPDATE` / `DELETE` backfill without `TOP` / batch limit |
 | `SMG017` | **Info** | All | Unbounded `NVARCHAR(MAX)` / `VARCHAR(MAX)` column added |
 | `SMG018` | **Warning** | All | `SELECT *` inside `CREATE VIEW` or `INSERT ... SELECT` |
+| `SMG019` | **Warning** | All | Duplicate / redundant index on same table and columns across migrations |
+| `SMG020` | **Warning** | All | `CREATE TABLE` missing `PRIMARY KEY` (heap table / replication hazard) |
 
 ### Inline & File-Level Suppressions
 Suppress a specific rule on the line above, inline, or at the top of a file:

@@ -42,6 +42,12 @@ public static class RoslynEfCoreAnalyzer
                     var tableName = GetStringArg(args, "name", 0);
                     parsed.RecordCreatedTable(tableName, line);
                     parsed.RecordDdl(line);
+                    var constraintsArg = GetArgument(args, "constraints", -1);
+                    var hasPk = constraintsArg is not null
+                        && constraintsArg.Expression.DescendantNodes()
+                            .OfType<InvocationExpressionSyntax>()
+                            .Any(inv => GetMethodName(inv) == "PrimaryKey");
+                    parsed.CreateTables.Add(new CreateTableOp(tableName ?? string.Empty, hasPk, line));
                     break;
                 }
 

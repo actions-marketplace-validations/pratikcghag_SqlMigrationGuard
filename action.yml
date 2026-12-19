@@ -1,0 +1,82 @@
+name: 'SqlMigrationGuard'
+description: 'Roslyn + Microsoft ScriptDom AST migration safety gate (SARIF, PR comments, and Expand-Contract plans) for SQL Server, PostgreSQL & EF Core.'
+author: 'Pratik C. Ghag'
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+inputs:
+  path:
+    description: 'Path to scan for EF Core (.cs) and SQL (.sql) migrations'
+    required: false
+    default: '.'
+  diff-base:
+    description: 'Git base ref to scan only changed/added migrations (e.g. origin/main). Leave empty to scan all files.'
+    required: false
+    default: ''
+  dialect:
+    description: 'Database dialect filter: all, sqlserver, postgresql'
+    required: false
+    default: 'all'
+  fail-on:
+    description: 'Failure threshold: error, warning, none'
+    required: false
+    default: 'error'
+  upload-sarif:
+    description: 'Generate SARIF report at sqlguard.sarif for GitHub Code Scanning'
+    required: false
+    default: 'true'
+  comment-on-pr:
+    description: 'Post a Markdown summary + Expand-Contract plan comment on pull requests'
+    required: false
+    default: 'true'
+  tool-version:
+    description: 'SqlMigrationGuard NuGet tool version to install (empty for latest)'
+    required: false
+    default: ''
+
+outputs:
+  sarif-file:
+    description: 'Path to generated SARIF file'
+    value: ${{ steps.scan.outputs.sarif-file }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup .NET 9
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '9.0.x'
+
+    - name: Install SqlMigrationGuard
+      shell: bash
+      run: |
+        if [ -n "${{ inputs.tool-version }}" ]; then
+          dotnet tool install -g SqlMigrationGuard --version "${{ inputs.tool-version }}" || dotnet tool update -g SqlMigrationGuard --version "${{ inputs.tool-version }}"
+        else
+          dotnet tool install -g SqlMigrationGuard || dotnet tool update -g SqlMigrationGuard
+        fi
+
+    - name: Run SqlMigrationGuard
+      id: scan
+      shell: bash
+      run: |
+        export PATH="$HOME/.dotnet/tools:$PATH"
+        DIFF_ARG=""
+        if [ -n "${{ inputs.diff-base }}" ]; then
+          DIFF_ARG="--diff-base ${{ inputs.diff-base }}"
+        fi
+
+        if [ "${{ inputs.upload-sarif }}" = "true" ]; then
+          sqlguard scan "${{ inputs.path }}" $DIFF_ARG --dialect "${{ inputs.dialect }}" --format sarif --output sqlguard.sarif --fail-on none
+          echo "sarif-file=sqlguard.sarif" >> "$GITHUB_OUTPUT"
+        fi
+
+        if [ "${{ inputs.comment-on-pr }}" = "true" ] && [ -n "${{ github.event.pull_request.number }}" ]; then
+          sqlguard scan "${{ inputs.path }}" $DIFF_ARG --dialect "${{ inputs.dialect }}" --format markdown --output sqlguard-report.md --fail-on none
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file sqlguard-report.md || true
+        fi
+
+        sqlguard scan "${{ inputs.path }}" $DIFF_ARG --dialect "${{ inputs.dialect }}" --format text --fail-on "${{ inputs.fail-on }}"
+      env:
+        GH_TOKEN: ${{ github.token }}

@@ -4,6 +4,7 @@ using SqlMigrationGuard.Cli.Formatters;
 using SqlMigrationGuard.Core.Analyzers;
 using SqlMigrationGuard.Core.Configuration;
 using SqlMigrationGuard.Core.Models;
+using SqlMigrationGuard.Core.Planning;
 using SqlMigrationGuard.Core.Rules;
 
 namespace SqlMigrationGuard.Cli.Mcp;
@@ -67,7 +68,7 @@ public sealed class McpStdioServer(MigrationAnalyzer analyzer)
             {
                 protocolVersion = "2024-11-05",
                 capabilities = new { tools = new { } },
-                serverInfo = new { name = "SqlMigrationGuard", version = "1.1.0" }
+                serverInfo = new { name = "SqlMigrationGuard", version = "2.0.0" }
             }),
             "ping" => BuildResult(id, new { }),
             "tools/list" => BuildResult(id, new { tools = GetToolDefinitions() }),
@@ -88,6 +89,8 @@ public sealed class McpStdioServer(MigrationAnalyzer analyzer)
                 "scan_migration_path" => RunScanPath(args),
                 "scan_git_diff" => RunScanGitDiff(args),
                 "analyze_migration_snippet" => RunAnalyzeSnippet(args),
+                "plan_safe_migration" => RunPlanSafeMigration(args),
+                "explain_rule" => RunExplainRule(args),
                 "list_safety_rules" => RunListRules(),
                 _ => throw new ArgumentException($"Unknown tool: {toolName}")
             };
@@ -147,6 +150,51 @@ public sealed class McpStdioServer(MigrationAnalyzer analyzer)
         var findings = analyzer.AnalyzeContent(kind == MigrationFileKind.TSqlScript ? "snippet.sql" : "SnippetMigration.cs", code, kind, config);
         var report = new AnalysisReport(["snippet"], findings);
         return ReportFormatter.Format(report, "markdown");
+    }
+
+    private string RunPlanSafeMigration(JsonNode? args)
+    {
+        var code = args?["code"]?.GetValue<string>()
+            ?? throw new ArgumentException("Required argument 'code' is missing.");
+        var kindStr = args?["kind"]?.GetValue<string>() ?? "efcore";
+        var dialectStr = args?["dialect"]?.GetValue<string>() ?? "all";
+        var kind = kindStr.Equals("sql", StringComparison.OrdinalIgnoreCase)
+            ? MigrationFileKind.TSqlScript
+            : MigrationFileKind.EfCoreMigration;
+
+        var config = new SqlGuardConfig { Dialect = ParseDialect(dialectStr) };
+        var findings = analyzer.AnalyzeContent(kind == MigrationFileKind.TSqlScript ? "snippet.sql" : "SnippetMigration.cs", code, kind, config);
+        var report = new AnalysisReport(["snippet"], findings);
+        var plans = ExpandContractPlanner.BuildPlans(report);
+        return ExpandContractPlanner.FormatPlansMarkdown(plans);
+    }
+
+    private static string RunExplainRule(JsonNode? args)
+    {
+        var ruleId = args?["ruleId"]?.GetValue<string>()
+            ?? throw new ArgumentException("Required argument 'ruleId' is missing.");
+        var rule = RuleCatalog.FindById(ruleId)
+            ?? throw new ArgumentException($"Unknown rule ID: {ruleId}");
+
+        var sampleFinding = new MigrationFinding(
+            rule.Metadata.Id, rule.Metadata.DefaultSeverity, "example", 1,
+            rule.Metadata.Title, rule.Metadata.Description, rule.Metadata.Remediation, string.Empty);
+        var plan = ExpandContractPlanner.BuildPlanForFinding(sampleFinding);
+
+        return JsonSerializer.Serialize(new
+        {
+            rule.Metadata.Id,
+            severity = rule.Metadata.DefaultSeverity.ToString().ToLowerInvariant(),
+            dialect = rule.SupportedDialect.ToString().ToLowerInvariant(),
+            rule.Metadata.Title,
+            rule.Metadata.Description,
+            rule.Metadata.Remediation,
+            expandContractPhases = plan.Phases
+        }, new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        });
     }
 
     private static DatabaseDialect ParseDialect(string dialect) =>
@@ -222,8 +270,38 @@ public sealed class McpStdioServer(MigrationAnalyzer analyzer)
         },
         new
         {
+            name = "plan_safe_migration",
+            description = "Analyzes an EF Core C# or SQL migration snippet and returns step-by-step zero-downtime Expand-Backfill-Contract remediation plans.",
+            inputSchema = new
+            {
+                type = "object",
+                properties = new
+                {
+                    code = new { type = "string", description = "Raw EF Core migration C# code or SQL script." },
+                    kind = new { type = "string", description = "Snippet type: 'efcore' or 'sql' (default: efcore)." },
+                    dialect = new { type = "string", description = "Database dialect: 'all', 'sqlserver', or 'postgresql' (default: all)." }
+                },
+                required = new[] { "code" }
+            }
+        },
+        new
+        {
+            name = "explain_rule",
+            description = "Returns detailed documentation, severity, dialect, and Expand-Contract remediation phases for a specific rule ID (e.g. SMG004).",
+            inputSchema = new
+            {
+                type = "object",
+                properties = new
+                {
+                    ruleId = new { type = "string", description = "Rule ID such as SMG001 through SMG018." }
+                },
+                required = new[] { "ruleId" }
+            }
+        },
+        new
+        {
             name = "list_safety_rules",
-            description = "Lists all 13 built-in SqlMigrationGuard safety rules (SMG001-SMG013) with severities, dialects, and remediation guidance.",
+            description = "Lists all 18 built-in AST-backed SqlMigrationGuard safety rules (SMG001-SMG018) with severities, dialects, and remediation guidance.",
             inputSchema = new { type = "object", properties = new { } }
         }
     ];

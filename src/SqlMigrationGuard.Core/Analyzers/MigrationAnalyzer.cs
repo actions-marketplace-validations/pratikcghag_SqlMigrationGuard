@@ -80,6 +80,7 @@ public sealed class MigrationAnalyzer
         SqlGuardConfig? config = null)
     {
         config ??= SqlGuardConfig.Default;
+        var parsed = RuleCatalog.ParseForKind(content, kind);
         var findings = new List<MigrationFinding>();
 
         foreach (var rule in _rules)
@@ -95,7 +96,7 @@ public sealed class MigrationAnalyzer
             }
 
             var effectiveSeverity = config.ResolveSeverity(rule.Metadata.Id, rule.Metadata.DefaultSeverity);
-            foreach (var f in rule.Evaluate(fileName, content, kind))
+            foreach (var f in rule.Evaluate(fileName, content, kind, parsed))
             {
                 findings.Add(f.Severity == effectiveSeverity ? f : f with { Severity = effectiveSeverity });
             }

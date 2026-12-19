@@ -9,10 +9,10 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>sqlguard</ToolCommandName>
     <PackageId>SqlMigrationGuard</PackageId>
-    <Version>1.1.0</Version>
+    <Version>2.0.0</Version>
     <Authors>Pratik C. Ghag</Authors>
-    <Description>Static analyzer, CI gate (SARIF/Markdown), and MCP server that detects production SQL Server &amp; EF Core migration hazards before deployment.</Description>
-    <PackageTags>efcore;sqlserver;migrations;static-analysis;sarif;mcp;dotnet-tool;devops</PackageTags>
+    <Description>Roslyn + Microsoft ScriptDom AST migration analyzer, Expand-Contract zero-downtime planner, SARIF CI gate, and MCP server for SQL Server, PostgreSQL &amp; EF Core.</Description>
+    <PackageTags>efcore;sqlserver;postgresql;migrations;roslyn;scriptdom;static-analysis;sarif;mcp;dotnet-tool;devops</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/pratikcghag/SqlMigrationGuard</PackageProjectUrl>
     <RepositoryUrl>https://github.com/pratikcghag/SqlMigrationGuard</RepositoryUrl>

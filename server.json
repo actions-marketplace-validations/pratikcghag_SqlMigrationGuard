@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
   "name": "io.github.pratikcghag/sqlmigrationguard",
   "title": "SqlMigrationGuard",
-  "description": "Roslyn + Microsoft ScriptDom AST migration analyzer, Expand-Contract zero-downtime planner, and MCP server for SQL Server, PostgreSQL & EF Core.",
+  "description": "Roslyn + ScriptDom AST migration analyzer & Expand-Contract planner for SQL & EF Core.",
   "version": "3.1.0",
   "repository": {
     "url": "https://github.com/pratikcghag/SqlMigrationGuard",

@@ -1,5 +1,5 @@
 name: 'SqlMigrationGuard'
-description: 'Roslyn + Microsoft ScriptDom AST migration safety gate (SARIF, PR comments, and Expand-Contract plans) for SQL Server, PostgreSQL & EF Core.'
+description: 'Roslyn + ScriptDom AST migration safety gate (SARIF, PR comments & Expand-Contract) for SQL & EF Core.'
 author: 'Pratik C. Ghag'
 branding:
   icon: 'shield'

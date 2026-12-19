@@ -68,7 +68,7 @@ public sealed class McpStdioServer(MigrationAnalyzer analyzer)
             {
                 protocolVersion = "2024-11-05",
                 capabilities = new { tools = new { } },
-                serverInfo = new { name = "SqlMigrationGuard", version = "3.0.0" }
+                serverInfo = new { name = "SqlMigrationGuard", version = "3.1.0" }
             }),
             "ping" => BuildResult(id, new { }),
             "tools/list" => BuildResult(id, new { tools = GetToolDefinitions() }),

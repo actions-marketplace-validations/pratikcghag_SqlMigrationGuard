@@ -1,0 +1,29 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "name": "io.github.pratikcghag/sqlmigrationguard",
+  "title": "SqlMigrationGuard",
+  "description": "Roslyn + Microsoft ScriptDom AST migration analyzer, Expand-Contract zero-downtime planner, and MCP server for SQL Server, PostgreSQL & EF Core.",
+  "version": "3.1.0",
+  "repository": {
+    "url": "https://github.com/pratikcghag/SqlMigrationGuard",
+    "source": "github"
+  },
+  "websiteUrl": "https://pratikcghag.github.io/SqlMigrationGuard/",
+  "packages": [
+    {
+      "registryType": "nuget",
+      "identifier": "SqlMigrationGuard",
+      "version": "3.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp",
+          "description": "Start SqlMigrationGuard in JSON-RPC 2.0 stdio MCP server mode"
+        }
+      ]
+    }
+  ]
+}

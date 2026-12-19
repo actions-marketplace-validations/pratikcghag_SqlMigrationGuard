@@ -17,7 +17,7 @@ if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
 
 if (args[0] is "-v" or "--version")
 {
-    Console.WriteLine("SqlMigrationGuard 3.0.0");
+    Console.WriteLine("SqlMigrationGuard 3.1.0");
     return 0;
 }
 
@@ -333,7 +333,7 @@ static SqlGuardConfig BuildConfig(string targetPath, string? configPath, string?
 static void PrintHelp()
 {
     Console.WriteLine("""
-        SqlMigrationGuard 3.0.0 — Roslyn + ScriptDom AST Migration Safety CLI, Timeline Engine, Planner & MCP Server
+        SqlMigrationGuard 3.1.0 — Roslyn + ScriptDom AST Migration Safety CLI, Timeline Engine, Planner & MCP Server
 
         Usage:
           sqlguard scan <path> [options]     Scan EF Core (.cs) and SQL (.sql) migrations

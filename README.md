@@ -1,8 +1,9 @@
+<!-- mcp-name: io.github.pratikcghag/sqlmigrationguard -->
 # SqlMigrationGuard (`sqlguard`)
 
 [![CI](https://github.com/pratikcghag/SqlMigrationGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/pratikcghag/SqlMigrationGuard/actions/workflows/ci.yml)
 [![NuGet](https://img.shields.io/nuget/v/SqlMigrationGuard.svg)](https://www.nuget.org/packages/SqlMigrationGuard)
-[![.NET 9](https://img.shields.io/badge/.NET-9.0-512BD4)](https://dotnet.microsoft.com/)
+[![.NET 8 | 9 | 10](https://img.shields.io/badge/.NET-8%20%7C%209%20%7C%2010-512BD4)](https://dotnet.microsoft.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](LICENSE)
 
 **Roslyn + Microsoft ScriptDom AST migration analyzer, Expand-Contract zero-downtime planner, CI gate (SARIF / Markdown / JSON), and MCP server** that catches dangerous **SQL Server, PostgreSQL & EF Core migration hazards** before they lock production tables or break rolling deployments.

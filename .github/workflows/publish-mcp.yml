@@ -25,6 +25,20 @@ jobs:
       - name: Validate server.json
         run: ./mcp-publisher validate server.json
 
+      - name: Wait for NuGet.org package validation to complete
+        run: |
+          TARGET_VER=$(jq -r '.packages[0].version' server.json)
+          echo "Waiting for SqlMigrationGuard $TARGET_VER to become available on NuGet.org..."
+          for i in $(seq 1 36); do
+            if curl -fsSL "https://api.nuget.org/v3-flatcontainer/sqlmigrationguard/index.json" | jq -e --arg v "$TARGET_VER" '.versions | index($v)' > /dev/null 2>&1; then
+              echo "SqlMigrationGuard $TARGET_VER is live on NuGet.org!"
+              exit 0
+            fi
+            echo "Attempt $i/36: still validating on NuGet.org, checking again in 25s..."
+            sleep 25
+          done
+          echo "Timed out waiting for NuGet indexing; proceeding to mcp-publisher retry loop."
+
       - name: Login to MCP Registry via GitHub OIDC
         run: ./mcp-publisher login github-oidc
 

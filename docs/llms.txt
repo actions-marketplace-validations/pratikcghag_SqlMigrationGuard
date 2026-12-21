@@ -1,0 +1,72 @@
+# SqlMigrationGuard
+
+> Static AST migration safety analyzer, Roslyn IDE Analyzer + CodeFix, brownfield baseline engine, zero-downtime Expand-Contract planner, GitHub Action, and JSON-RPC 2.0 stdio MCP server for Entity Framework Core (C#), SQL Server (T-SQL), and PostgreSQL migrations. No live database connection or credentials required.
+
+- Repository: https://github.com/pratikcghag/SqlMigrationGuard
+- Documentation & Rule Catalog: https://pratikcghag.github.io/SqlMigrationGuard/
+- Config JSON Schema: https://pratikcghag.github.io/SqlMigrationGuard/schema.json
+- NuGet Global CLI / MCP Tool: https://www.nuget.org/packages/SqlMigrationGuard (`dotnet tool install -g SqlMigrationGuard`)
+- NuGet Roslyn IDE Analyzer: https://www.nuget.org/packages/SqlMigrationGuard.Analyzers (`dotnet add package SqlMigrationGuard.Analyzers`)
+- GitHub Action: https://github.com/marketplace/actions/sqlmigrationguard (`uses: pratikcghag/SqlMigrationGuard@v4`)
+- Official MCP Registry ID: `io.github.pratikcghag/sqlmigrationguard`
+- Latest Version: 4.0.0 (MIT License, targets .NET 8, 9, 10+ and netstandard2.0 for Roslyn analyzers)
+
+## Core Capabilities
+
+1. **AST Parsing (Not Regex):**
+   - EF Core C# migrations (`Up(MigrationBuilder)`): parsed via `Microsoft.CodeAnalysis.CSharp` (Roslyn), including embedded `migrationBuilder.Sql(...)` strings, C# 11 multi-line raw string literals (`"""..."""`), `const string` SQL variables, and `nameof(...)`. Ignores `Down()`, `.Designer.cs`, and `ModelSnapshot.cs`.
+   - Raw SQL scripts (`.sql`): parsed via `Microsoft.SqlServer.TransactSql.ScriptDom` (`TSql160Parser`) plus PostgreSQL DDL checks.
+2. **Cross-Migration Schema Timeline:** Evaluates migrations chronologically so tables/indexes created in earlier migrations prevent false positives (e.g., `SMG004` on newly created tables, `SMG007` FK index checks) and catch duplicate indexes (`SMG019`), with eviction when tables or indexes are dropped.
+3. **Brownfield Baselining (`sqlguard baseline`):** Generates `.sqlguard.baseline.json` with SHA-256 fingerprints of historical findings so legacy repositories pass CI on Day 1 while blocking new hazards.
+4. **Enterprise Governance (`.sqlguard.json`):**
+   - `engineEdition`: `"azure-sql"`, `"sqlserver-enterprise"`, `"sqlserver-standard"` (prevents recommending unsupported `ONLINE = ON` on SQL Server Standard), `"postgresql-16"`.
+   - `protectedTables`: Escalates `Warning`/`Info` findings to `Error` on specified high-traffic tables (e.g., `["Orders", "LedgerEntries", "Users"]`).
+
+## CLI Commands
+
+- `sqlguard scan <path> [--diff-base <git-ref>] [--config <file>] [--baseline <file> | --no-baseline] [--dialect all|sqlserver|postgresql] [--engine <edition>] [--format text|json|markdown|pr-comment|sarif|html] [--fail-on error|warning|none] [-o <file>]`
+  - Exit codes: `0` = passed, `1` = findings met or exceeded `--fail-on` threshold, `2` = invalid CLI arguments or missing path.
+- `sqlguard baseline <path> [-o .sqlguard.baseline.json]`
+- `sqlguard plan <path> [--diff-base <git-ref>] [--format markdown|json]`
+- `sqlguard init [--dialect all|sqlserver|postgresql] [--engine <edition>] [--github-action] [--force]`
+- `sqlguard rules`
+- `sqlguard mcp`
+
+## MCP Server (`sqlguard mcp` — JSON-RPC 2.0 over stdio)
+
+- `scan_migration_path`: `{ "path": "./Migrations", "format": "markdown", "applyBaseline": true }`
+- `scan_git_diff`: `{ "repoPath": ".", "diffBase": "origin/main", "format": "markdown" }`
+- `analyze_migration_snippet`: `{ "code": "ALTER TABLE Orders ADD TenantId INT NOT NULL;", "kind": "sql", "dialect": "sqlserver", "engineEdition": "azure-sql", "protectedTables": ["Orders"] }`
+- `plan_safe_migration`: `{ "code": "...", "kind": "efcore", "dialect": "all" }`
+- `create_migration_baseline`: `{ "path": "./Migrations" }`
+- `explain_rule`: `{ "ruleId": "SMG004" }`
+- `list_safety_rules`: `{}`
+
+## Rules (`SMG001`–`SMG020`)
+
+- `SMG001` (Error, All): Destructive `DROP TABLE` / `DropTable`
+- `SMG002` (Error, All): Destructive `DROP COLUMN` / `DropColumn`
+- `SMG003` (Error, All): `TRUNCATE TABLE` in migration
+- `SMG004` (Error, All): Non-nullable column added without default on existing table
+- `SMG005` (Warning, SQL Server): `CREATE INDEX` without `WITH (ONLINE = ON)`
+- `SMG006` (Warning, All): `ALTER COLUMN` / `AlterColumn` table-rebuild lock hazard
+- `SMG007` (Warning, All): Foreign key added without matching index
+- `SMG008` (Warning, All): In-place `RenameTable` / `RenameColumn` / `sp_rename`
+- `SMG009` (Warning, PostgreSQL): PostgreSQL `CREATE INDEX` without `CONCURRENTLY`
+- `SMG010` (Error, All): Unbounded `UPDATE` / `DELETE` without `WHERE`
+- `SMG011` (Warning, SQL Server): `ADD CONSTRAINT` without `WITH NOCHECK`
+- `SMG012` (Warning, SQL Server): Dynamic SQL (`sp_executesql` / `EXEC(...)`)
+- `SMG013` (Info, SQL Server): Multi-statement transactional T-SQL missing `SET XACT_ABORT ON`
+- `SMG014` (Info, SQL Server): Transactional DDL missing `SET LOCK_TIMEOUT`
+- `SMG015` (Warning, All): `DROP INDEX` without `ONLINE = ON` / `CONCURRENTLY`
+- `SMG016` (Warning, All): Unbatched `UPDATE` / `DELETE` backfill without `TOP` / batch limit
+- `SMG017` (Info, All): Unbounded `NVARCHAR(MAX)` / `VARCHAR(MAX)` column
+- `SMG018` (Warning, All): `SELECT *` in `CREATE VIEW` or `INSERT ... SELECT`
+- `SMG019` (Warning, All): Duplicate / redundant index on same table and columns
+- `SMG020` (Warning, All): `CREATE TABLE` missing `PRIMARY KEY`
+
+## Suppression Comments
+
+- Line above or inline (C#): `// sqlguard-ignore: SMG004 -- reason`
+- Line above or inline (SQL): `-- sqlguard-ignore SMG004: reason`
+- File header (first 3 lines): `// sqlguard-ignore-file SMG001` or `-- sqlguard-ignore-file all`

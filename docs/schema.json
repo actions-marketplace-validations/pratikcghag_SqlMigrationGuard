@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pratikcghag.github.io/SqlMigrationGuard/schema.json",
+  "title": "SqlMigrationGuard Configuration (.sqlguard.json)",
+  "description": "Configuration schema for SqlMigrationGuard v4.0+ migration safety analyzer.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "JSON Schema URI for IDE autocomplete."
+    },
+    "dialect": {
+      "type": "string",
+      "enum": ["all", "sqlserver", "postgresql"],
+      "default": "all",
+      "description": "Database dialect filter."
+    },
+    "engineEdition": {
+      "type": "string",
+      "examples": ["azure-sql", "sqlserver-enterprise", "sqlserver-standard", "sqlserver-express", "postgresql-16", "postgresql-11+"],
+      "description": "Target database engine edition/version used to tailor online-index and lock guidance."
+    },
+    "protectedTables": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": [],
+      "description": "High-traffic or compliance-critical table names where Warning/Info findings automatically escalate to Error."
+    },
+    "baselinePath": {
+      "type": "string",
+      "description": "Optional explicit path to .sqlguard.baseline.json (auto-discovered by default)."
+    },
+    "excludePaths": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": [],
+      "description": "Path substrings to exclude from scanning (e.g. Migrations/Archive)."
+    },
+    "rules": {
+      "type": "object",
+      "description": "Per-rule severity overrides ('error', 'warning', 'info', or 'off').",
+      "patternProperties": {
+        "^SMG0(0[1-9]|1[0-9]|20)$": {
+          "type": "string",
+          "enum": ["error", "warning", "warn", "info", "note", "off", "none", "disabled"]
+        }
+      },
+      "additionalProperties": {
+        "type": "string",
+        "enum": ["error", "warning", "warn", "info", "note", "off", "none", "disabled"]
+      }
+    }
+  }
+}

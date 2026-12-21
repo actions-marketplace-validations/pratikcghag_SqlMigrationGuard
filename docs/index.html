@@ -3,18 +3,28 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>SqlMigrationGuard v4.0 — Roslyn + ScriptDom AST Migration Guard, IDE Analyzer & MCP Server</title>
+  <meta name="description" content="Catch EF Core, SQL Server, and PostgreSQL migrations that lock production tables or break zero-downtime deploys. Roslyn IDE Analyzer, .NET CLI, GitHub Action, and MCP Server." />
+  <title>SqlMigrationGuard v4.0 — EF Core & SQL Migration Safety Docs</title>
+  <link rel="alternate" type="text/plain" href="llms.txt" title="LLM Specification" />
   <style>
-    :root { --bg: #090e1a; --card: #111827; --border: #1f2937; --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; }
+    :root { --bg: #090e1a; --card: #111827; --border: #1f2937; --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --green: #22c55e; }
+    * { box-sizing: border-box; }
     body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
-    .wrap { max-width: 1080px; margin: 0 auto; padding: 40px 24px 80px; }
-    h1 { font-size: 2.2rem; margin: 0 0 8px; }
-    .sub { color: var(--muted); font-size: 1.05rem; margin-bottom: 24px; }
-    .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 32px; }
-    .btn { background: var(--accent); color: #090e1a; padding: 10px 16px; border-radius: 8px; text-decoration: none; font-weight: 700; }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 44px 24px 84px; }
+    .pill { display: inline-block; background: rgba(56,189,248,0.12); color: var(--accent); border: 1px solid rgba(56,189,248,0.3); border-radius: 999px; padding: 3px 12px; font-size: 12.5px; font-weight: 700; margin-bottom: 12px; }
+    h1 { font-size: 2.4rem; margin: 0 0 10px; letter-spacing: -0.02em; }
+    h2 { margin-top: 38px; margin-bottom: 12px; font-size: 1.35rem; }
+    .sub { color: var(--muted); font-size: 1.08rem; max-width: 820px; margin-bottom: 24px; }
+    .cta { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 36px; }
+    .btn { background: var(--accent); color: #090e1a; padding: 10px 16px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 14px; }
     .btn.sec { background: var(--card); color: var(--text); border: 1px solid var(--border); }
-    pre { background: #020617; border: 1px solid #1e293b; border-radius: 10px; padding: 16px; overflow-x: auto; font-size: 13.5px; }
-    .search { width: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-size: 15px; margin: 12px 0 20px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .box { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; }
+    .box h3 { margin: 0 0 6px; font-size: 1.02rem; color: #f8fafc; }
+    .box p { margin: 0 0 10px; color: var(--muted); font-size: 0.92rem; }
+    pre { background: #020617; border: 1px solid #1e293b; border-radius: 10px; padding: 14px; overflow-x: auto; font-size: 13px; margin: 0; }
+    code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .search { width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-size: 15px; margin: 8px 0 18px; }
     .rule { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; margin-bottom: 12px; }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; margin-right: 6px; }
     .err { background: #7f1d1d; color: #fecaca; }
@@ -25,31 +35,62 @@
 </head>
 <body>
   <div class="wrap">
-    <h1>SqlMigrationGuard v4.0.0</h1>
-    <div class="sub">Roslyn + Microsoft ScriptDom AST migration analyzer, native IDE Roslyn Analyzer + CodeFix, brownfield baselining, engine-edition &amp; protected-table governance, Expand-Contract planner, GitHub Action &amp; MCP server for SQL Server, PostgreSQL &amp; EF Core.</div>
+    <span class="pill">v4.0.0 · Roslyn + Microsoft ScriptDom AST</span>
+    <h1>SqlMigrationGuard</h1>
+    <div class="sub">Catch EF Core, SQL Server, and PostgreSQL migrations that lock production tables or break zero-downtime deploys—in your IDE, in CI, or inside AI coding agents. Zero database connection required.</div>
     <div class="cta">
-      <a class="btn" href="https://www.nuget.org/packages/SqlMigrationGuard">NuGet Package</a>
+      <a class="btn" href="https://www.nuget.org/packages/SqlMigrationGuard">NuGet CLI &amp; MCP</a>
+      <a class="btn sec" href="https://www.nuget.org/packages/SqlMigrationGuard.Analyzers">Roslyn IDE Analyzer</a>
+      <a class="btn sec" href="https://github.com/marketplace/actions/sqlmigrationguard">GitHub Action</a>
       <a class="btn sec" href="https://github.com/pratikcghag/SqlMigrationGuard">GitHub Repo</a>
+      <a class="btn sec" href="llms.txt">llms.txt (AI Spec)</a>
+      <a class="btn sec" href="schema.json">.sqlguard.json Schema</a>
     </div>
 
-    <h2>Quickstart</h2>
-    <pre><code>dotnet tool install -g SqlMigrationGuard
-sqlguard init --dialect sqlserver --engine azure-sql --github-action
+    <h2>Pick Your Setup (30 Seconds)</h2>
+    <div class="grid">
+      <div class="box">
+        <h3>1. Visual Studio, Rider &amp; dotnet build</h3>
+        <p>Real-time squiggles + <code>Ctrl+.</code> CodeFix on EF Core migrations:</p>
+        <pre><code>dotnet add package SqlMigrationGuard.Analyzers</code></pre>
+      </div>
+      <div class="box">
+        <h3>2. .NET CLI &amp; Legacy Repo Baseline</h3>
+        <p>Baseline old migrations in 10s, gate every new change:</p>
+        <pre><code>dotnet tool install -g SqlMigrationGuard
 sqlguard baseline ./Migrations
-sqlguard scan ./Migrations --diff-base origin/main --format html -o report.html
-sqlguard plan ./Migrations</code></pre>
-
-    <h2>GitHub Action (Sticky PR Comment + SARIF)</h2>
-    <pre><code>- uses: pratikcghag/SqlMigrationGuard@v4
+sqlguard scan ./Migrations</code></pre>
+      </div>
+      <div class="box">
+        <h3>3. GitHub Action (Sticky PR Comment)</h3>
+        <p>Upserts one sticky PR comment with Expand-Contract plans:</p>
+        <pre><code>- uses: pratikcghag/SqlMigrationGuard@v4
   with:
-    path: ./src
-    diff-base: origin/${{ github.base_ref }}
-    engine-edition: azure-sql
-    comment-on-pr: true
-    upload-sarif: true</code></pre>
+    diff-base: origin/${{ github.base_ref }}</code></pre>
+      </div>
+      <div class="box">
+        <h3>4. AI Agents (Claude, Cursor, Copilot)</h3>
+        <p>7 local MCP tools over JSON-RPC 2.0 stdio (zero credentials):</p>
+        <pre><code>{
+  "mcpServers": {
+    "sqlguard": { "command": "sqlguard", "args": ["mcp"] }
+  }
+}</code></pre>
+      </div>
+    </div>
+
+    <h2>Enterprise Config (<code>.sqlguard.json</code>)</h2>
+    <pre><code>{
+  "$schema": "https://pratikcghag.github.io/SqlMigrationGuard/schema.json",
+  "dialect": "sqlserver",
+  "engineEdition": "azure-sql",
+  "protectedTables": ["Orders", "LedgerEntries", "Users"],
+  "excludePaths": ["Migrations/Archive"],
+  "rules": { "SMG005": "error", "SMG013": "off" }
+}</code></pre>
 
     <h2>Rule Reference (20 AST-Backed Rules)</h2>
-    <input id="q" class="search" type="search" placeholder="Filter rules by ID, SQL keyword, or dialect (e.g. SMG004, CONCURRENTLY, PRIMARY KEY)..." />
+    <input id="q" class="search" type="search" placeholder="Filter rules by ID, SQL keyword, or dialect (e.g. SMG004, CONCURRENTLY, PRIMARY KEY, ONLINE)..." />
     <div id="rules"></div>
   </div>
   <script>
@@ -58,7 +99,7 @@ sqlguard plan ./Migrations</code></pre>
       ["SMG002","Error","All","Destructive DROP COLUMN detected","Remove application reads/writes first so rolling pods don't fail, then drop in a later release."],
       ["SMG003","Error","All","TRUNCATE TABLE detected","Acquires Sch-M lock and wipes data without row-level logging; use batched DELETE instead."],
       ["SMG004","Error","All","Non-nullable column added without default","Context-aware: skips newly created tables. Add nullable first, backfill in batches, then alter to NOT NULL."],
-      ["SMG005","Warning","SQL Server","CREATE INDEX without ONLINE = ON","Add WITH (ONLINE = ON) on Azure SQL / Enterprise to avoid blocking writes."],
+      ["SMG005","Warning","SQL Server","CREATE INDEX without ONLINE = ON","Edition-aware: adds WITH (ONLINE = ON) on Azure SQL / Enterprise, or maintenance-window guidance on Standard Edition."],
       ["SMG006","Warning","All","ALTER COLUMN lock / table-rebuild hazard","Use an expand-and-contract shadow column for type changes on large production tables."],
       ["SMG007","Warning","All","Foreign key added without matching index","Cross-migration timeline aware: add CreateIndex / CREATE INDEX on the FK column(s)."],
       ["SMG008","Warning","All","In-place rename breaks zero-downtime deploys","Add new column/table, dual-write, switch reads, then drop the old name."],

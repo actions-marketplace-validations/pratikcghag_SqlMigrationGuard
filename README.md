@@ -3,82 +3,76 @@
 
 [![CI](https://github.com/pratikcghag/SqlMigrationGuard/actions/workflows/ci.yml/badge.svg)](https://github.com/pratikcghag/SqlMigrationGuard/actions/workflows/ci.yml)
 [![NuGet](https://img.shields.io/nuget/v/SqlMigrationGuard.svg)](https://www.nuget.org/packages/SqlMigrationGuard)
-[![.NET 8 | 9 | 10](https://img.shields.io/badge/.NET-8%20%7C%209%20%7C%2010-512BD4)](https://dotnet.microsoft.com/)
+[![NuGet Downloads](https://img.shields.io/nuget/dt/SqlMigrationGuard.svg)](https://www.nuget.org/packages/SqlMigrationGuard)
+[![.NET 8 | 9 | 10+](https://img.shields.io/badge/.NET-8%20%7C%209%20%7C%2010%2B-512BD4)](https://dotnet.microsoft.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](LICENSE)
 
-**Roslyn + Microsoft ScriptDom AST migration analyzer, Expand-Contract zero-downtime planner, CI gate (SARIF / Markdown / JSON), and MCP server** that catches dangerous **SQL Server, PostgreSQL & EF Core migration hazards** before they lock production tables or break rolling deployments.
+**Roslyn + Microsoft ScriptDom AST migration safety analyzer, native IDE Roslyn Analyzer + CodeFix, brownfield baseline engine, Expand-Contract zero-downtime planner, CI gate (SARIF / Sticky PR Comment / HTML), and MCP server** that catches dangerous **SQL Server, PostgreSQL & EF Core migration hazards** before they lock production tables or break rolling deployments.
 
 ![SqlMigrationGuard Demo](docs/demo.gif)
 
 ---
 
-## What's New in v3.0.0
+## What's New in v4.0.0 ("Enterprise & IDE Standard")
 
-- **Cross-Migration Stateful Schema Timeline:** Tracks tables and indexes chronologically across your entire `Migrations/` folder so cross-file FK indexes never false-positive (`SMG007`) and duplicate indexes across migrations are caught automatically (`SMG019`).
-- **Official Reusable GitHub Action (`uses: pratikcghag/SqlMigrationGuard@v3`):** Scans PR diffs, posts Markdown summary comments, and outputs SARIF with `helpUri` links in 4 lines of YAML.
-- **Self-Contained HTML Risk Report (`--format html`):** Generates a standalone dark-mode dashboard with risk score and collapsible Expand-Contract plans.
-- **20 AST-Backed Rules (`SMG001`–`SMG020`):** Powered by **Roslyn** (`Microsoft.CodeAnalysis.CSharp`) + **Microsoft ScriptDom** (`Microsoft.SqlServer.TransactSql.ScriptDom`), including extracting raw SQL from `migrationBuilder.Sql(...)`, plus new `SMG019` (duplicate index) and `SMG020` (`CREATE TABLE` missing `PRIMARY KEY`).
-- **Searchable Rule Docs Site:** [pratikcghag.github.io/SqlMigrationGuard](https://pratikcghag.github.io/SqlMigrationGuard/)
-- **Expand-Contract Planner (`sqlguard plan`), 1-Command Setup (`sqlguard init --github-action`), and 6 MCP Tools** (`scan_migration_path`, `scan_git_diff`, `analyze_migration_snippet`, `plan_safe_migration`, `explain_rule`, `list_safety_rules`).
+- **Native Roslyn IDE Analyzer & Lightbulb CodeFix (`SqlMigrationGuard.Analyzers`):** Real-time squiggles (`SMG001`–`SMG020`) directly inside **Visual Studio, JetBrains Rider, VS Code C# Dev Kit, and `dotnet build`** whenever `dotnet ef migrations add` generates a risky migration—complete with a `Ctrl+.` CodeFix to annotate reviewed exceptions (`// sqlguard-ignore: SMG004`).
+- **Brownfield Enterprise Onboarding (`sqlguard baseline`):** Adopt on 5-year-old repositories with hundreds of historical migrations in 10 seconds. `sqlguard baseline ./Migrations` fingerprints existing legacy findings into `.sqlguard.baseline.json` so Day-1 CI goes green while every new or modified migration is strictly gated.
+- **Engine-Edition Smarts & Protected Core Tables (`.sqlguard.json`):**
+  - `engineEdition`: Tailors diagnostics to `azure-sql`, `sqlserver-enterprise`, `sqlserver-standard` (never recommends `ONLINE = ON` on Standard Edition where it fails!), or `postgresql-16`.
+  - `protectedTables`: Automatically escalates warnings (`ALTER COLUMN`, unindexed FKs) to blocking `Error`s on high-traffic core tables (`["Orders", "Invoices", "Users"]`).
+- **Sticky Upsert PR Comments (`uses: pratikcghag/SqlMigrationGuard@v4`):** Updates a single sticky PR comment in-place across pushes (zero comment spam), embedding a collapsible **Zero-Downtime Expand-Contract Remediation Plan** and `$GITHUB_STEP_SUMMARY`.
+- **Hardened C# 11+ & Timeline AST Engine:** Extracts multi-line raw string literals (`""" ... """`), `const string` SQL variables, and `nameof(...)` inside `Up(MigrationBuilder)`, and evicts dropped tables/indexes across the chronological `SchemaTimeline`.
 
-### Use as a Reusable GitHub Action
+---
+
+## 3 Ways to Use SqlMigrationGuard
+
+### 1. CLI & Brownfield Baseline (`.NET 8`, `9`, `10+`)
+```bash
+dotnet tool install --global SqlMigrationGuard
+
+# 1-command repo setup (.sqlguard.json + GitHub Actions sticky PR + SARIF workflow):
+sqlguard init --dialect sqlserver --engine azure-sql --github-action
+
+# Brownfield repo? Baseline existing historical migrations so Day-1 CI is green:
+sqlguard baseline ./Migrations
+
+# Scan migrations (auto-applies .sqlguard.json and .sqlguard.baseline.json):
+sqlguard scan ./Migrations
+
+# Scan ONLY newly added/modified migrations in a PR:
+sqlguard scan . --diff-base origin/main --format sarif --output sqlguard.sarif --fail-on error
+
+# Generate step-by-step zero-downtime Expand-Contract remediation plans:
+sqlguard plan ./Migrations
+```
+
+### 2. Reusable GitHub Action (Sticky PR Comment + GitHub Code Scanning SARIF)
 ```yaml
-- uses: pratikcghag/SqlMigrationGuard@v3
+- uses: pratikcghag/SqlMigrationGuard@v4
   with:
     path: ./src
-    diff-base: origin/main
+    diff-base: origin/${{ github.base_ref }}
+    engine-edition: azure-sql
     comment-on-pr: true
     upload-sarif: true
 ```
 
----
-
-## Quickstart
-
-### Install Globally from NuGet.org
-```bash
-dotnet tool install --global SqlMigrationGuard
-
-# 1-command repo setup (.sqlguard.json + GitHub Actions SARIF workflow):
-sqlguard init --dialect sqlserver --github-action
-
-# Scan a folder:
-sqlguard scan ./Migrations --format markdown --fail-on error
-
-# Scan ONLY newly added/modified migrations in a PR (ideal for legacy repos):
-sqlguard scan . --diff-base origin/main --format sarif --output sqlguard.sarif --fail-on error
-
-# Generate zero-downtime Expand-Contract remediation plans:
-sqlguard plan ./Migrations --format markdown
+### 3. Real-Time IDE & `dotnet build` Roslyn Analyzer (`SqlMigrationGuard.Analyzers`)
+Add the Roslyn analyzer to your EF Core migrations project (or `Directory.Build.props`):
+```xml
+<PackageReference Include="SqlMigrationGuard.Analyzers" Version="4.0.0" PrivateAssets="all" />
 ```
 
-### Run Locally on Included Samples
-```bash
-dotnet run --project src/SqlMigrationGuard.Cli -- scan samples
-dotnet run --project src/SqlMigrationGuard.Cli -- plan samples
-```
-
-### Configuration (`.sqlguard.json`)
-Drop a `.sqlguard.json` in your repo root (auto-discovered, or pass `--config`):
-```json
-{
-  "dialect": "sqlserver",
-  "excludePaths": ["LegacyMigrations/", "Archive/"],
-  "rules": {
-    "SMG005": "error",
-    "SMG013": "off"
-  }
-}
-```
-
-### Use as an MCP Server (Claude Code / Cursor / AI Agents)
-`sqlguard mcp` starts a standard JSON-RPC 2.0 stdio MCP server exposing 6 tools:
-- `scan_migration_path` — Scan a file or directory of migrations (respects `.sqlguard.json`)
+### 4. AI Coding Agents via Model Context Protocol (`sqlguard mcp`)
+Registered on the Official MCP Registry (`io.github.pratikcghag/sqlmigrationguard`). Exposes **7 read/baseline tools** over JSON-RPC 2.0 stdio:
+- `scan_migration_path` — Scan a file or directory (respects `.sqlguard.json` & `.sqlguard.baseline.json`)
 - `scan_git_diff` — Scan only newly added/modified migrations vs a git base ref (e.g. `origin/main`)
-- `analyze_migration_snippet` — Analyze a raw EF Core C# or SQL snippet (`sqlserver` / `postgresql`)
-- `plan_safe_migration` — Generate step-by-step zero-downtime Expand-Backfill-Contract plans for a migration snippet
-- `explain_rule` — Return detailed docs and Expand-Contract phases for a specific rule ID (e.g. `SMG004`)
-- `list_safety_rules` — Return all 18 built-in rules (`SMG001`–`SMG018`)
+- `analyze_migration_snippet` — Analyze raw EF Core C# or SQL with `engineEdition` and `protectedTables` policies
+- `plan_safe_migration` — Generate step-by-step zero-downtime Expand-Backfill-Contract plans
+- `create_migration_baseline` — Snapshot legacy migration findings into `.sqlguard.baseline.json`
+- `explain_rule` — Return detailed docs and Expand-Contract phases for `SMG001`–`SMG020`
+- `list_safety_rules` — List all 20 AST-backed safety rules
 
 ```json
 {
@@ -93,15 +87,34 @@ Drop a `.sqlguard.json` in your repo root (auto-discovered, or pass `--config`):
 
 ---
 
+## Enterprise Configuration (`.sqlguard.json`)
+Drop a `.sqlguard.json` in your repo root (auto-discovered, or pass `--config`):
+```json
+{
+  "dialect": "sqlserver",
+  "engineEdition": "azure-sql",
+  "protectedTables": ["Orders", "LedgerEntries", "Users"],
+  "excludePaths": ["Migrations/Archive", "TestData"],
+  "rules": {
+    "SMG005": "error",
+    "SMG013": "off"
+  }
+}
+```
+
+---
+
 ## Built-In Safety Rules (20 AST-Backed Rules)
+
+Full searchable catalog: **[pratikcghag.github.io/SqlMigrationGuard](https://pratikcghag.github.io/SqlMigrationGuard/)**
 
 | Rule | Severity | Dialect | What It Catches |
 | :--- | :--- | :--- | :--- |
 | `SMG001` | **Error** | All | Destructive `DROP TABLE` / `DropTable(...)` in forward migration |
 | `SMG002` | **Error** | All | Destructive `DROP COLUMN` / `DropColumn(...)` breaking rolling deploys |
 | `SMG003` | **Error** | All | `TRUNCATE TABLE` in migration script or `migrationBuilder.Sql(...)` |
-| `SMG004` | **Error** | All | Non-nullable column added without `defaultValue` / `DEFAULT` (context-aware: skips newly created tables) |
-| `SMG005` | **Warning** | SQL Server | T-SQL `CREATE INDEX` without `WITH (ONLINE = ON)` |
+| `SMG004` | **Error** | All | Non-nullable column added without `defaultValue` / `DEFAULT` (skips newly created tables) |
+| `SMG005` | **Warning** | SQL Server | T-SQL `CREATE INDEX` without `WITH (ONLINE = ON)` (edition-aware for Standard vs Azure/Enterprise) |
 | `SMG006` | **Warning** | All | `ALTER COLUMN` / `AlterColumn<...>` lock / table-rebuild hazard |
 | `SMG007` | **Warning** | All | Foreign key added without a matching index on the FK column(s) |
 | `SMG008` | **Warning** | All | In-place `RenameTable` / `RenameColumn` / `sp_rename` breaking zero-downtime swaps |
@@ -119,13 +132,13 @@ Drop a `.sqlguard.json` in your repo root (auto-discovered, or pass `--config`):
 | `SMG020` | **Warning** | All | `CREATE TABLE` missing `PRIMARY KEY` (heap table / replication hazard) |
 
 ### Inline & File-Level Suppressions
-Suppress a specific rule on the line above, inline, or at the top of a file:
+Suppress a specific rule on the line above, inline, or at the top of a file (or press `Ctrl+.` in Visual Studio / Rider with `SqlMigrationGuard.Analyzers`):
 ```sql
 -- sqlguard-ignore-file SMG001: archival cleanup migration
 -- sqlguard-ignore SMG004: backfilled table
 ```
 ```csharp
-// sqlguard-ignore: SMG002 (phase 3 of expand-contract)
+// sqlguard-ignore: SMG002 -- reviewed for zero-downtime rollout
 migrationBuilder.DropColumn(name: "DeprecatedCode", table: "Orders");
 ```
 
@@ -133,4 +146,4 @@ migrationBuilder.DropColumn(name: "DeprecatedCode", table: "Orders");
 
 ## Contributing
 
-Want to add new AST rules or PostgreSQL/MySQL dialect packs? Check [CONTRIBUTING.md](CONTRIBUTING.md) — PRs are very welcome!
+Want to add new AST rules or dialect packs? Check [CONTRIBUTING.md](CONTRIBUTING.md) — PRs are very welcome!

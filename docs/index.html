@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>SqlMigrationGuard v3.0 — Roslyn + ScriptDom AST Migration Guard & MCP Server</title>
+  <title>SqlMigrationGuard v4.0 — Roslyn + ScriptDom AST Migration Guard, IDE Analyzer & MCP Server</title>
   <style>
     :root { --bg: #090e1a; --card: #111827; --border: #1f2937; --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; }
     body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
@@ -25,8 +25,8 @@
 </head>
 <body>
   <div class="wrap">
-    <h1>SqlMigrationGuard v3.0.0</h1>
-    <div class="sub">Roslyn + Microsoft ScriptDom AST migration analyzer, cross-migration schema timeline, Expand-Contract zero-downtime planner, GitHub Action &amp; MCP server for SQL Server, PostgreSQL &amp; EF Core.</div>
+    <h1>SqlMigrationGuard v4.0.0</h1>
+    <div class="sub">Roslyn + Microsoft ScriptDom AST migration analyzer, native IDE Roslyn Analyzer + CodeFix, brownfield baselining, engine-edition &amp; protected-table governance, Expand-Contract planner, GitHub Action &amp; MCP server for SQL Server, PostgreSQL &amp; EF Core.</div>
     <div class="cta">
       <a class="btn" href="https://www.nuget.org/packages/SqlMigrationGuard">NuGet Package</a>
       <a class="btn sec" href="https://github.com/pratikcghag/SqlMigrationGuard">GitHub Repo</a>
@@ -34,15 +34,17 @@
 
     <h2>Quickstart</h2>
     <pre><code>dotnet tool install -g SqlMigrationGuard
-sqlguard init --dialect sqlserver --github-action
+sqlguard init --dialect sqlserver --engine azure-sql --github-action
+sqlguard baseline ./Migrations
 sqlguard scan ./Migrations --diff-base origin/main --format html -o report.html
 sqlguard plan ./Migrations</code></pre>
 
-    <h2>GitHub Action</h2>
-    <pre><code>- uses: pratikcghag/SqlMigrationGuard@v3
+    <h2>GitHub Action (Sticky PR Comment + SARIF)</h2>
+    <pre><code>- uses: pratikcghag/SqlMigrationGuard@v4
   with:
     path: ./src
-    diff-base: origin/main
+    diff-base: origin/${{ github.base_ref }}
+    engine-edition: azure-sql
     comment-on-pr: true
     upload-sarif: true</code></pre>
 

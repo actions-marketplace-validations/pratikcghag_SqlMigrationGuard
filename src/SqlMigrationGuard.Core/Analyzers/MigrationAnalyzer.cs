@@ -14,35 +14,42 @@ public sealed class MigrationAnalyzer
         _rules = rules ?? RuleCatalog.All;
     }
 
-    public AnalysisReport AnalyzePath(string path, SqlGuardConfig? config = null)
+    public AnalysisReport AnalyzePath(string path, SqlGuardConfig? config = null, bool applyBaseline = true)
     {
         config ??= SqlGuardConfig.DiscoverOrDefault(path);
 
+        AnalysisReport report;
         if (File.Exists(path))
         {
-            return AnalyzeFiles([path], config);
+            report = AnalyzeFiles([path], config);
+        }
+        else if (Directory.Exists(path))
+        {
+            var candidateFiles = Directory.EnumerateFiles(path, "*.*", SearchOption.AllDirectories)
+                .Where(f => !ShouldSkipPath(f))
+                .Where(f =>
+                {
+                    var ext = Path.GetExtension(f);
+                    return ext.Equals(".cs", StringComparison.OrdinalIgnoreCase)
+                        || ext.Equals(".sql", StringComparison.OrdinalIgnoreCase);
+                });
+
+            report = AnalyzeFiles(candidateFiles, config);
+        }
+        else
+        {
+            throw new DirectoryNotFoundException($"Path not found: {path}");
         }
 
-        if (!Directory.Exists(path))
-            throw new DirectoryNotFoundException($"Path not found: {path}");
-
-        var candidateFiles = Directory.EnumerateFiles(path, "*.*", SearchOption.AllDirectories)
-            .Where(f => !ShouldSkipPath(f))
-            .Where(f =>
-            {
-                var ext = Path.GetExtension(f);
-                return ext.Equals(".cs", StringComparison.OrdinalIgnoreCase)
-                    || ext.Equals(".sql", StringComparison.OrdinalIgnoreCase);
-            });
-
-        return AnalyzeFiles(candidateFiles, config);
+        return ApplyConfiguredBaseline(report, config, applyBaseline);
     }
 
-    public AnalysisReport AnalyzeGitDiff(string repoPath, string diffBase, SqlGuardConfig? config = null)
+    public AnalysisReport AnalyzeGitDiff(string repoPath, string diffBase, SqlGuardConfig? config = null, bool applyBaseline = true)
     {
         config ??= SqlGuardConfig.DiscoverOrDefault(repoPath);
         var changedFiles = GitDiffResolver.GetChangedMigrationFiles(repoPath, diffBase);
-        return AnalyzeFiles(changedFiles, config);
+        var report = AnalyzeFiles(changedFiles, config);
+        return ApplyConfiguredBaseline(report, config, applyBaseline);
     }
 
     public AnalysisReport AnalyzeFiles(IEnumerable<string> filePaths, SqlGuardConfig? config = null)
@@ -94,6 +101,15 @@ public sealed class MigrationAnalyzer
         return EvaluateParsed(fileName, content, kind, parsed, config);
     }
 
+    private static AnalysisReport ApplyConfiguredBaseline(AnalysisReport report, SqlGuardConfig config, bool applyBaseline)
+    {
+        if (!applyBaseline || string.IsNullOrWhiteSpace(config.BaselinePath) || !File.Exists(config.BaselinePath))
+            return report;
+
+        var store = BaselineStore.LoadFromFile(config.BaselinePath);
+        return store.FilterReport(report);
+    }
+
     private IReadOnlyList<MigrationFinding> EvaluateParsed(
         string fileName,
         string content,
@@ -116,9 +132,11 @@ public sealed class MigrationAnalyzer
             }
 
             var effectiveSeverity = config.ResolveSeverity(rule.Metadata.Id, rule.Metadata.DefaultSeverity);
-            foreach (var f in rule.Evaluate(fileName, content, kind, parsed))
+            foreach (var rawFinding in rule.Evaluate(fileName, content, kind, parsed))
             {
-                findings.Add(f.Severity == effectiveSeverity ? f : f with { Severity = effectiveSeverity });
+                var adjusted = ApplyEngineAndTablePolicies(rawFinding, effectiveSeverity, config);
+                if (adjusted is not null)
+                    findings.Add(adjusted);
             }
         }
 
@@ -126,6 +144,38 @@ public sealed class MigrationAnalyzer
             .OrderByDescending(f => f.Severity)
             .ThenBy(f => f.LineNumber)
             .ToList();
+    }
+
+    private static MigrationFinding? ApplyEngineAndTablePolicies(
+        MigrationFinding finding,
+        Severity configuredSeverity,
+        SqlGuardConfig config)
+    {
+        var current = finding.Severity == configuredSeverity
+            ? finding
+            : finding with { Severity = configuredSeverity };
+
+        // Engine-edition smarts: SQL Server Standard / Express does not support WITH (ONLINE = ON)
+        if (current.RuleId == "SMG005" && config.IsSqlServerStandardEdition)
+        {
+            current = current with
+            {
+                Message = "CREATE INDEX acquires table locks during build (SQL Server Standard Edition does not support ONLINE = ON).",
+                Remediation = "SQL Server Standard Edition rejects WITH (ONLINE = ON); run during a low-traffic maintenance window with SET LOCK_TIMEOUT 5000."
+            };
+        }
+
+        // Protected-table governance: escalate Warning/Info hazards on high-traffic core tables to Error
+        if (current.Severity < Severity.Error && config.IsProtectedTable(current.TargetTable))
+        {
+            current = current with
+            {
+                Severity = Severity.Error,
+                Message = $"{current.Message} [Protected table policy '{ParsedMigration.NormalizeIdentifier(current.TargetTable)}': escalated to Error]"
+            };
+        }
+
+        return current;
     }
 
     public static MigrationFileKind? DetectKind(string filePath, string content)

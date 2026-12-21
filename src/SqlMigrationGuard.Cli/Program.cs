@@ -17,7 +17,7 @@ if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
 
 if (args[0] is "-v" or "--version")
 {
-    Console.WriteLine("SqlMigrationGuard 3.1.0");
+    Console.WriteLine("SqlMigrationGuard 4.0.0");
     return 0;
 }
 
@@ -43,6 +43,9 @@ switch (command)
         await mcpServer.RunAsync(Console.In, Console.Out);
         return 0;
 
+    case "baseline":
+        return RunBaseline(args[1..], analyzer);
+
     case "plan":
         return RunPlan(args[1..], analyzer);
 
@@ -60,7 +63,7 @@ static int RunScan(string[] scanArgs, MigrationAnalyzer analyzer)
 {
     if (scanArgs.Length == 0)
     {
-        Console.Error.WriteLine("Error: Missing target path. Usage: sqlguard scan <path> [--diff-base <ref>] [--config <file>] [--dialect all|sqlserver|postgresql] [--format text|json|markdown|sarif] [--fail-on error|warning|none]");
+        Console.Error.WriteLine("Error: Missing target path. Usage: sqlguard scan <path> [--diff-base <ref>] [--config <file>] [--baseline <file>] [--no-baseline] [--engine <edition>] [--dialect all|sqlserver|postgresql] [--format text|json|markdown|pr-comment|sarif|html] [--fail-on error|warning|none]");
         return 2;
     }
 
@@ -78,6 +81,9 @@ static int RunScan(string[] scanArgs, MigrationAnalyzer analyzer)
     string? diffBase = null;
     string? configPath = null;
     string? dialectOverride = null;
+    string? engineOverride = null;
+    string? baselineOverride = null;
+    var applyBaseline = true;
 
     for (var i = startIdx; i < scanArgs.Length; i++)
     {
@@ -101,15 +107,24 @@ static int RunScan(string[] scanArgs, MigrationAnalyzer analyzer)
             case "--dialect" or "-d" when i + 1 < scanArgs.Length:
                 dialectOverride = scanArgs[++i];
                 break;
+            case "--engine" or "-e" when i + 1 < scanArgs.Length:
+                engineOverride = scanArgs[++i];
+                break;
+            case "--baseline" or "-b" when i + 1 < scanArgs.Length:
+                baselineOverride = scanArgs[++i];
+                break;
+            case "--no-baseline":
+                applyBaseline = false;
+                break;
         }
     }
 
     try
     {
-        var config = BuildConfig(targetPath, configPath, dialectOverride);
+        var config = BuildConfig(targetPath, configPath, dialectOverride, engineOverride, baselineOverride);
         var report = !string.IsNullOrWhiteSpace(diffBase)
-            ? analyzer.AnalyzeGitDiff(targetPath, diffBase, config)
-            : analyzer.AnalyzePath(targetPath, config);
+            ? analyzer.AnalyzeGitDiff(targetPath, diffBase, config, applyBaseline)
+            : analyzer.AnalyzePath(targetPath, config, applyBaseline);
 
         var formatted = ReportFormatter.Format(report, format);
 
@@ -138,6 +153,65 @@ static int RunScan(string[] scanArgs, MigrationAnalyzer analyzer)
     }
 }
 
+static int RunBaseline(string[] baseArgs, MigrationAnalyzer analyzer)
+{
+    var targetPath = ".";
+    var startIdx = 0;
+    if (baseArgs.Length > 0 && !baseArgs[0].StartsWith('-'))
+    {
+        targetPath = baseArgs[0];
+        startIdx = 1;
+    }
+
+    string? outputFile = null;
+    string? configPath = null;
+    string? dialectOverride = null;
+    string? engineOverride = null;
+
+    for (var i = startIdx; i < baseArgs.Length; i++)
+    {
+        switch (baseArgs[i])
+        {
+            case "--output" or "-o" when i + 1 < baseArgs.Length:
+                outputFile = baseArgs[++i];
+                break;
+            case "--config" or "-c" when i + 1 < baseArgs.Length:
+                configPath = baseArgs[++i];
+                break;
+            case "--dialect" or "-d" when i + 1 < baseArgs.Length:
+                dialectOverride = baseArgs[++i];
+                break;
+            case "--engine" or "-e" when i + 1 < baseArgs.Length:
+                engineOverride = baseArgs[++i];
+                break;
+        }
+    }
+
+    try
+    {
+        var config = BuildConfig(targetPath, configPath, dialectOverride, engineOverride, baselineOverride: null);
+        var report = analyzer.AnalyzePath(targetPath, config, applyBaseline: false);
+
+        var baseDir = File.Exists(targetPath)
+            ? Path.GetDirectoryName(Path.GetFullPath(targetPath)) ?? Directory.GetCurrentDirectory()
+            : Path.GetFullPath(targetPath);
+
+        outputFile ??= Path.Combine(baseDir, BaselineStore.DefaultFileName);
+        var storeBaseDir = Path.GetDirectoryName(Path.GetFullPath(outputFile)) ?? baseDir;
+
+        var store = BaselineStore.CreateFromReport(report, storeBaseDir);
+        store.SaveToFile(outputFile);
+
+        Console.WriteLine($"Created baseline {outputFile} ({store.Entries.Count} historical finding(s) across {report.ScannedFiles.Count} migration file(s)).");
+        return 0;
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"Error: {ex.Message}");
+        return 2;
+    }
+}
+
 static int RunPlan(string[] planArgs, MigrationAnalyzer analyzer)
 {
     var targetPath = ".";
@@ -152,6 +226,7 @@ static int RunPlan(string[] planArgs, MigrationAnalyzer analyzer)
     string? diffBase = null;
     string? configPath = null;
     string? dialectOverride = null;
+    string? engineOverride = null;
 
     for (var i = startIdx; i < planArgs.Length; i++)
     {
@@ -169,12 +244,15 @@ static int RunPlan(string[] planArgs, MigrationAnalyzer analyzer)
             case "--dialect" or "-d" when i + 1 < planArgs.Length:
                 dialectOverride = planArgs[++i];
                 break;
+            case "--engine" or "-e" when i + 1 < planArgs.Length:
+                engineOverride = planArgs[++i];
+                break;
         }
     }
 
     try
     {
-        var config = BuildConfig(targetPath, configPath, dialectOverride);
+        var config = BuildConfig(targetPath, configPath, dialectOverride, engineOverride, baselineOverride: null);
         var report = !string.IsNullOrWhiteSpace(diffBase)
             ? analyzer.AnalyzeGitDiff(targetPath, diffBase, config)
             : analyzer.AnalyzePath(targetPath, config);
@@ -205,6 +283,7 @@ static int RunPlan(string[] planArgs, MigrationAnalyzer analyzer)
 static int RunInit(string[] initArgs)
 {
     var dialect = "all";
+    var engine = "azure-sql";
     var includeGithubAction = false;
     var force = false;
     var targetDir = Directory.GetCurrentDirectory();
@@ -215,6 +294,9 @@ static int RunInit(string[] initArgs)
         {
             case "--dialect" or "-d" when i + 1 < initArgs.Length:
                 dialect = initArgs[++i].ToLowerInvariant();
+                break;
+            case "--engine" or "-e" when i + 1 < initArgs.Length:
+                engine = initArgs[++i].ToLowerInvariant();
                 break;
             case "--github-action":
                 includeGithubAction = true;
@@ -234,6 +316,8 @@ static int RunInit(string[] initArgs)
         var starterConfig = $$"""
             {
               "dialect": "{{dialect}}",
+              "engineEdition": "{{engine}}",
+              "protectedTables": [],
               "excludePaths": ["Migrations/Archive", "TestData"],
               "rules": {
                 "SMG001": "error",
@@ -271,6 +355,7 @@ static int RunInit(string[] initArgs)
 
                 permissions:
                   contents: read
+                  pull-requests: write
                   security-events: write
 
                 jobs:
@@ -281,21 +366,21 @@ static int RunInit(string[] initArgs)
                         with:
                           fetch-depth: 0
 
-                      - uses: actions/setup-dotnet@v4
+                      - name: Run SqlMigrationGuard
+                        id: sqlguard
+                        uses: pratikcghag/SqlMigrationGuard@v4
                         with:
-                          dotnet-version: '9.0.x'
-
-                      - name: Install SqlMigrationGuard
-                        run: dotnet tool install -g SqlMigrationGuard
-
-                      - name: Scan PR migrations (SARIF)
-                        run: sqlguard scan . --diff-base origin/${{ github.base_ref }} --format sarif --output sqlguard.sarif --fail-on error
+                          path: '.'
+                          diff-base: origin/${{ github.base_ref }}
+                          fail-on: error
+                          upload-sarif: 'true'
+                          comment-on-pr: 'true'
 
                       - name: Upload SARIF to GitHub Code Scanning
                         if: always()
                         uses: github/codeql-action/upload-sarif@v3
                         with:
-                          sarif_file: sqlguard.sarif
+                          sarif_file: ${{ steps.sqlguard.outputs.sarif-file }}
                 """;
             File.WriteAllText(workflowPath, workflow + Environment.NewLine);
             Console.WriteLine($"Created {workflowPath}");
@@ -309,19 +394,32 @@ static int RunInit(string[] initArgs)
     return 0;
 }
 
-static SqlGuardConfig BuildConfig(string targetPath, string? configPath, string? dialectOverride)
+static SqlGuardConfig BuildConfig(
+    string targetPath,
+    string? configPath,
+    string? dialectOverride,
+    string? engineOverride,
+    string? baselineOverride)
 {
     var config = SqlGuardConfig.DiscoverOrDefault(targetPath, configPath);
-    if (!string.IsNullOrWhiteSpace(dialectOverride))
+
+    if (!string.IsNullOrWhiteSpace(dialectOverride)
+        || !string.IsNullOrWhiteSpace(engineOverride)
+        || !string.IsNullOrWhiteSpace(baselineOverride))
     {
         config = new SqlGuardConfig
         {
-            Dialect = dialectOverride.ToLowerInvariant() switch
-            {
-                "sqlserver" or "tsql" or "mssql" => DatabaseDialect.SqlServer,
-                "postgresql" or "postgres" or "pg" => DatabaseDialect.PostgreSql,
-                _ => DatabaseDialect.All
-            },
+            Dialect = string.IsNullOrWhiteSpace(dialectOverride)
+                ? config.Dialect
+                : dialectOverride.ToLowerInvariant() switch
+                {
+                    "sqlserver" or "tsql" or "mssql" => DatabaseDialect.SqlServer,
+                    "postgresql" or "postgres" or "pg" => DatabaseDialect.PostgreSql,
+                    _ => DatabaseDialect.All
+                },
+            EngineEdition = !string.IsNullOrWhiteSpace(engineOverride) ? engineOverride : config.EngineEdition,
+            BaselinePath = !string.IsNullOrWhiteSpace(baselineOverride) ? baselineOverride : config.BaselinePath,
+            ProtectedTables = config.ProtectedTables,
             ExcludePaths = config.ExcludePaths,
             Rules = config.Rules
         };
@@ -333,26 +431,31 @@ static SqlGuardConfig BuildConfig(string targetPath, string? configPath, string?
 static void PrintHelp()
 {
     Console.WriteLine("""
-        SqlMigrationGuard 3.1.0 — Roslyn + ScriptDom AST Migration Safety CLI, Timeline Engine, Planner & MCP Server
+        SqlMigrationGuard 4.0.0 — Roslyn + ScriptDom AST Migration Safety CLI, Baseline & Governance Engine, Planner & MCP Server
 
         Usage:
-          sqlguard scan <path> [options]     Scan EF Core (.cs) and SQL (.sql) migrations
-          sqlguard plan <path> [options]     Generate zero-downtime Expand-Contract plans for detected hazards
-          sqlguard init [options]            Scaffold .sqlguard.json (and optional GitHub Actions SARIF workflow)
-          sqlguard rules                     List all 20 AST-backed safety rules (SMG001-SMG020)
-          sqlguard mcp                       Start the JSON-RPC 2.0 stdio MCP server for AI coding agents
+          sqlguard scan <path> [options]       Scan EF Core (.cs) and SQL (.sql) migrations
+          sqlguard baseline <path> [options]   Snapshot existing historical findings into .sqlguard.baseline.json
+          sqlguard plan <path> [options]       Generate zero-downtime Expand-Contract plans for detected hazards
+          sqlguard init [options]              Scaffold .sqlguard.json (and optional GitHub Actions SARIF workflow)
+          sqlguard rules                       List all 20 AST-backed safety rules (SMG001-SMG020)
+          sqlguard mcp                         Start the JSON-RPC 2.0 stdio MCP server for AI coding agents
 
         Options for scan / plan:
-          --diff-base <git-ref>              Scan only newly added/modified migrations vs <git-ref> (e.g. origin/main)
-          -c, --config <file>                Path to .sqlguard.json config file (auto-discovered by default)
-          -d, --dialect <dialect>            Filter rules by dialect: all, sqlserver, postgresql (default: all)
-          -f, --format <fmt>                 Output format: text, json, markdown, sarif, html (default: text / markdown)
-          --fail-on <level>                  Exit code 1 threshold: error, warning, none (default: error)
-          -o, --output <file>                Write report to file instead of stdout
+          --diff-base <git-ref>                Scan only newly added/modified migrations vs <git-ref> (e.g. origin/main)
+          -c, --config <file>                  Path to .sqlguard.json config file (auto-discovered by default)
+          -b, --baseline <file>                Path to .sqlguard.baseline.json (auto-discovered by default)
+          --no-baseline                        Ignore any discovered .sqlguard.baseline.json file
+          -d, --dialect <dialect>              Filter rules by dialect: all, sqlserver, postgresql (default: all)
+          -e, --engine <edition>               Target engine edition: azure-sql, sqlserver-standard, postgresql-16
+          -f, --format <fmt>                   Output format: text, json, markdown, pr-comment, sarif, html
+          --fail-on <level>                    Exit code 1 threshold: error, warning, none (default: error)
+          -o, --output <file>                  Write report to file instead of stdout
 
         Options for init:
-          -d, --dialect <dialect>            Default dialect in .sqlguard.json: all, sqlserver, postgresql
-          --github-action                    Also generate .github/workflows/sqlguard.yml (PR diff + SARIF gate)
-          --force                            Overwrite existing config/workflow files
+          -d, --dialect <dialect>              Default dialect in .sqlguard.json: all, sqlserver, postgresql
+          -e, --engine <edition>               Default engineEdition in .sqlguard.json (default: azure-sql)
+          --github-action                      Also generate .github/workflows/sqlguard.yml (PR diff + sticky PR comment + SARIF)
+          --force                              Overwrite existing config/workflow files
         """);
 }

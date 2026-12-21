@@ -28,11 +28,13 @@ public sealed record MigrationFinding(
     string Title,
     string Message,
     string Remediation,
-    string CodeSnippet);
+    string CodeSnippet,
+    string? TargetTable = null);
 
 public sealed record AnalysisReport(
     IReadOnlyList<string> ScannedFiles,
-    IReadOnlyList<MigrationFinding> Findings)
+    IReadOnlyList<MigrationFinding> Findings,
+    int SuppressedByBaselineCount = 0)
 {
     public int ErrorCount => Findings.Count(f => f.Severity == Severity.Error);
     public int WarningCount => Findings.Count(f => f.Severity == Severity.Warning);

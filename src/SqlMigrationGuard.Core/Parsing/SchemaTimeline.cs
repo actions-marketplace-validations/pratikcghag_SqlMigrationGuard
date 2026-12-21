@@ -2,14 +2,15 @@ namespace SqlMigrationGuard.Core.Parsing;
 
 /// <summary>
 /// Tracks evolving schema state chronologically across multiple migration files in a repository
-/// (tables, indexes, and index column signatures) to eliminate cross-file false positives
-/// and detect duplicate/redundant indexes across migrations.
+/// (tables, indexes, and index column signatures, including eviction when tables or indexes are dropped)
+/// to eliminate cross-file false positives and detect duplicate/redundant indexes across migrations.
 /// </summary>
 public sealed class SchemaTimeline
 {
     public HashSet<string> KnownTables { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> IndexedColumns { get; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> IndexSignatures { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> IndexNameToSignature { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public bool IsColumnIndexed(string? tableName, string? columnName)
     {
@@ -33,6 +34,44 @@ public sealed class SchemaTimeline
         foreach (var tbl in parsed.CreatedTables)
             KnownTables.Add(tbl);
 
+        // Evict dropped tables and their associated indexes from timeline state.
+        foreach (var dropTbl in parsed.DropTables)
+        {
+            var normTbl = ParsedMigration.NormalizeIdentifier(dropTbl.TableName);
+            if (string.IsNullOrEmpty(normTbl)) continue;
+
+            KnownTables.Remove(normTbl);
+            IndexedColumns.RemoveWhere(k => k.StartsWith($"{normTbl}.", StringComparison.OrdinalIgnoreCase));
+
+            var droppedSigs = IndexSignatures.Keys
+                .Where(k => k.StartsWith($"{normTbl}(", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            foreach (var s in droppedSigs)
+                IndexSignatures.Remove(s);
+
+            var droppedNames = IndexNameToSignature
+                .Where(kvp => kvp.Value.StartsWith($"{normTbl}(", StringComparison.OrdinalIgnoreCase))
+                .Select(kvp => kvp.Key)
+                .ToList();
+            foreach (var n in droppedNames)
+                IndexNameToSignature.Remove(n);
+        }
+
+        // Evict explicitly dropped indexes so re-creating an index in a later migration does not trigger false SMG019.
+        foreach (var dropIdx in parsed.DropIndexes)
+        {
+            var normName = ParsedMigration.NormalizeIdentifier(dropIdx.IndexName);
+            if (string.IsNullOrEmpty(normName)) continue;
+
+            var normTbl = ParsedMigration.NormalizeIdentifier(dropIdx.TableName);
+            var key = string.IsNullOrEmpty(normTbl) ? normName : $"{normTbl}.{normName}";
+
+            if (IndexNameToSignature.Remove(key, out var sig) || IndexNameToSignature.Remove(normName, out sig))
+            {
+                IndexSignatures.Remove(sig);
+            }
+        }
+
         foreach (var idx in parsed.IndexedColumns)
             IndexedColumns.Add(idx);
 
@@ -40,9 +79,17 @@ public sealed class SchemaTimeline
         foreach (var idx in parsed.CreateIndexes)
         {
             var sig = BuildIndexSignature(idx.TableName, idx.Columns);
-            if (!string.IsNullOrEmpty(sig))
+            if (string.IsNullOrEmpty(sig)) continue;
+
+            IndexSignatures[sig] = $"{fileName}:{idx.LineNumber}";
+
+            var normName = ParsedMigration.NormalizeIdentifier(idx.IndexName);
+            if (!string.IsNullOrEmpty(normName))
             {
-                IndexSignatures.TryAdd(sig, $"{fileName}:{idx.LineNumber}");
+                var normTbl = ParsedMigration.NormalizeIdentifier(idx.TableName);
+                IndexNameToSignature[normName] = sig;
+                if (!string.IsNullOrEmpty(normTbl))
+                    IndexNameToSignature[$"{normTbl}.{normName}"] = sig;
             }
         }
     }

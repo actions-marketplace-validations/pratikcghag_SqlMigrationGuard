@@ -3,86 +3,1345 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>SqlMigrationGuard v3.0 — Roslyn + ScriptDom AST Migration Guard & MCP Server</title>
+  <meta name="description" content="Static Roslyn + Microsoft ScriptDom AST migration safety analyzer, IDE Analyzer, Brownfield Baseline, GitHub Action & MCP Server for EF Core, SQL Server, and PostgreSQL." />
+  <title>SqlMigrationGuard — Zero-Downtime EF Core & SQL Migration Safety</title>
+  <link rel="alternate" type="text/plain" href="llms.txt" title="LLM Specification" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
-    :root { --bg: #090e1a; --card: #111827; --border: #1f2937; --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; }
-    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
-    .wrap { max-width: 1080px; margin: 0 auto; padding: 40px 24px 80px; }
-    h1 { font-size: 2.2rem; margin: 0 0 8px; }
-    .sub { color: var(--muted); font-size: 1.05rem; margin-bottom: 24px; }
-    .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 32px; }
-    .btn { background: var(--accent); color: #090e1a; padding: 10px 16px; border-radius: 8px; text-decoration: none; font-weight: 700; }
-    .btn.sec { background: var(--card); color: var(--text); border: 1px solid var(--border); }
-    pre { background: #020617; border: 1px solid #1e293b; border-radius: 10px; padding: 16px; overflow-x: auto; font-size: 13.5px; }
-    .search { width: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-size: 15px; margin: 12px 0 20px; }
-    .rule { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; margin-bottom: 12px; }
-    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; margin-right: 6px; }
-    .err { background: #7f1d1d; color: #fecaca; }
-    .warn { background: #78350f; color: #fde68a; }
-    .info { background: #1e3a8a; color: #bfdbfe; }
-    .dial { background: #1f2937; color: #cbd5e1; }
+    :root {
+      --bg: #060913;
+      --bg-elev: #0c1222;
+      --bg-card: #0f172a;
+      --bg-code: #050811;
+      --border: #1e293b;
+      --border-hi: #334155;
+      --text: #f1f5f9;
+      --text-dim: #94a3b8;
+      --text-muted: #64748b;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.14);
+      --indigo: #818cf8;
+      --green: #22c55e;
+      --red: #f87171;
+      --amber: #fbbf24;
+      --blue: #60a5fa;
+      --sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background:
+        radial-gradient(ellipse 80% 50% at 50% -15%, rgba(56, 189, 248, 0.13), transparent),
+        radial-gradient(ellipse 50% 40% at 85% 10%, rgba(129, 140, 248, 0.09), transparent),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; }
+
+    /* Sticky Top Navbar */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(14px);
+      background: rgba(6, 9, 19, 0.82);
+      border-bottom: 1px solid rgba(30, 41, 59, 0.8);
+    }
+    .nav-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 13px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 15.5px;
+      letter-spacing: -0.01em;
+    }
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      display: grid;
+      place-items: center;
+      color: #060913;
+      font-weight: 800;
+      font-family: var(--mono);
+      font-size: 13px;
+    }
+    .ver-pill {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-glow);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 13.5px;
+      color: var(--text-dim);
+    }
+    .nav-links a {
+      text-decoration: none;
+      transition: color 0.15s;
+    }
+    .nav-links a:hover { color: var(--text); }
+    .nav-cta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.15s;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #04101d;
+    }
+    .btn-primary:hover { background: #7dd3fc; }
+    .btn-ghost {
+      background: rgba(15, 23, 42, 0.8);
+      color: var(--text);
+      border-color: var(--border);
+    }
+    .btn-ghost:hover { border-color: var(--border-hi); background: #162036; }
+
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 56px;
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 44px;
+      align-items: center;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--text-dim);
+      margin-bottom: 18px;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+    }
+    h1 {
+      font-size: clamp(2.2rem, 3.8vw, 3.25rem);
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+      font-weight: 800;
+      margin: 0 0 18px;
+    }
+    .grad {
+      background: linear-gradient(95deg, #38bdf8 0%, #a5b4fc 60%, #f8fafc 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero-sub {
+      font-size: 1.08rem;
+      color: var(--text-dim);
+      margin: 0 0 26px;
+      max-width: 560px;
+    }
+
+    /* Hero Quick Install Switcher */
+    .install-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 22px;
+      box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.65);
+    }
+    .install-tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      background: rgba(5, 8, 17, 0.6);
+      padding: 0 8px;
+      overflow-x: auto;
+    }
+    .install-tab {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      font-family: var(--sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 10px 12px;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      white-space: nowrap;
+      transition: all 0.15s;
+    }
+    .install-tab:hover { color: var(--text-dim); }
+    .install-tab.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+    .install-cmd-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 16px;
+      font-family: var(--mono);
+      font-size: 13px;
+      color: #e2e8f0;
+    }
+    .install-cmd-row code {
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+    .prompt { color: var(--text-muted); user-select: none; margin-right: 8px; }
+    .copy-btn {
+      background: rgba(30, 41, 59, 0.7);
+      border: 1px solid var(--border-hi);
+      color: var(--text-dim);
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: all 0.15s;
+    }
+    .copy-btn:hover { color: var(--text); background: #1e293b; }
+    .copy-btn.copied { color: #4ade80; border-color: rgba(74, 222, 128, 0.4); }
+
+    .metrics {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 11px;
+      font-size: 12.8px;
+      color: var(--text-muted);
+    }
+    .metrics strong { color: var(--text); font-weight: 600; }
+
+    /* Hero IDE Window */
+    .ide-window {
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.75);
+    }
+    .ide-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      background: #0c1324;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+    .dots { display: flex; gap: 6px; }
+    .dots span { width: 10px; height: 10px; border-radius: 50%; display: block; }
+    .d-r { background: #ef4444; }
+    .d-y { background: #f59e0b; }
+    .d-g { background: #22c55e; }
+    .ide-body {
+      padding: 16px 18px;
+      font-family: var(--mono);
+      font-size: 12.3px;
+      line-height: 1.65;
+      overflow-x: auto;
+    }
+    .kw { color: #c084fc; }
+    .tp { color: #38bdf8; }
+    .fn { color: #fde047; }
+    .st { color: #86efac; }
+    .cm { color: #64748b; }
+    .squiggle-err {
+      text-decoration: wavy underline #ef4444;
+      text-underline-offset: 4px;
+      background: rgba(239, 68, 68, 0.08);
+    }
+    .squiggle-warn {
+      text-decoration: wavy underline #f59e0b;
+      text-underline-offset: 4px;
+      background: rgba(245, 158, 11, 0.08);
+    }
+    .ide-diag {
+      margin-top: 12px;
+      padding: 11px 13px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid #334155;
+      border-left: 3px solid #ef4444;
+      border-radius: 8px;
+      font-family: var(--sans);
+      font-size: 12.2px;
+    }
+    .ide-diag-title {
+      font-weight: 700;
+      color: #fca5a5;
+      margin-bottom: 3px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .ide-fix {
+      margin-top: 7px;
+      padding-top: 7px;
+      border-top: 1px dashed #1e293b;
+      color: #38bdf8;
+      font-weight: 600;
+      font-size: 11.8px;
+    }
+
+    /* Section Headings */
+    section { padding: 56px 0; border-top: 1px solid rgba(30, 41, 59, 0.65); }
+    .sec-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      flex-wrap: wrap;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .sec-kicker {
+      font-family: var(--mono);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .sec-title {
+      font-size: 1.75rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin: 0;
+    }
+    .sec-desc {
+      color: var(--text-dim);
+      margin: 6px 0 0;
+      max-width: 660px;
+      font-size: 0.98rem;
+    }
+
+    /* Live Interactive Playground */
+    .playground {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .pg-col {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .pg-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 32px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .preset-group {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .preset-btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 5px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s;
+    }
+    .preset-btn:hover, .preset-btn.active {
+      color: var(--accent);
+      border-color: rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.09);
+    }
+    .pg-editor {
+      width: 100%;
+      min-height: 270px;
+      flex: 1;
+      background: var(--bg-code);
+      color: #e2e8f0;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      font-family: var(--mono);
+      font-size: 12.6px;
+      line-height: 1.6;
+      resize: vertical;
+      outline: none;
+    }
+    .pg-editor:focus { border-color: var(--accent); }
+    .pg-results {
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      min-height: 270px;
+      max-height: 360px;
+      overflow-y: auto;
+    }
+    .pg-summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .pg-item {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 11px 13px;
+      margin-bottom: 10px;
+      font-size: 12.8px;
+    }
+    .pg-item:last-child { margin-bottom: 0; }
+    .pg-fix {
+      margin-top: 7px;
+      padding: 8px 10px;
+      background: #050811;
+      border-radius: 6px;
+      border: 1px solid #1e293b;
+      font-family: var(--mono);
+      font-size: 11.6px;
+      color: #93c5fd;
+      white-space: pre-wrap;
+    }
+
+    /* 4 Pillars Grid */
+    .pillars {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 18px;
+    }
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .card-top { margin-bottom: 14px; }
+    .card-tag {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--accent);
+      font-weight: 600;
+      margin-bottom: 6px;
+      display: block;
+    }
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 1.12rem;
+      font-weight: 700;
+    }
+    .card p {
+      margin: 0;
+      color: var(--text-dim);
+      font-size: 0.92rem;
+    }
+    .code-wrap {
+      position: relative;
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      overflow-x: auto;
+    }
+    .code-wrap pre {
+      margin: 0;
+      font-family: var(--mono);
+      font-size: 12.4px;
+      line-height: 1.6;
+      color: #e2e8f0;
+    }
+    .code-wrap .copy-btn {
+      position: absolute;
+      top: 9px;
+      right: 9px;
+    }
+
+    /* Enterprise Split */
+    .split-2 {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 24px;
+      align-items: start;
+    }
+    .feat-list {
+      display: grid;
+      gap: 14px;
+    }
+    .feat {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .feat h4 {
+      margin: 0 0 5px;
+      font-size: 0.98rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .feat p {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--text-dim);
+    }
+
+    /* Rules Catalog */
+    .filters-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .pill-filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .filter-pill {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-dim);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .filter-pill:hover, .filter-pill.active {
+      background: var(--accent-glow);
+      color: var(--accent);
+      border-color: rgba(56, 189, 248, 0.4);
+    }
+    .search-box {
+      flex: 1;
+      min-width: 260px;
+      max-width: 420px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 14px;
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 13.5px;
+      outline: none;
+    }
+    .search-box:focus { border-color: var(--accent); }
+
+    .rules-grid {
+      display: grid;
+      gap: 12px;
+    }
+    .rule-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 20px;
+      transition: border-color 0.15s;
+    }
+    .rule-card:hover { border-color: var(--border-hi); }
+    .rule-card:target {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+    }
+    .rule-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .rule-title-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .rule-id {
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 13.5px;
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .rule-name {
+      font-weight: 700;
+      font-size: 15px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+    .b-err { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }
+    .b-warn { background: rgba(245, 158, 11, 0.15); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.35); }
+    .b-info { background: rgba(59, 130, 246, 0.16); color: #bfdbfe; border: 1px solid rgba(59, 130, 246, 0.35); }
+    .b-dial { background: #1e293b; color: #cbd5e1; }
+
+    .rule-desc {
+      margin: 8px 0 0;
+      color: var(--text-dim);
+      font-size: 13.8px;
+    }
+    .rule-details {
+      margin-top: 10px;
+    }
+    .rule-details summary {
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--accent);
+      user-select: none;
+    }
+    .ba-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .ba-box {
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      overflow-x: auto;
+    }
+    .ba-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 6px;
+      display: block;
+    }
+    .ba-bad { color: #fca5a5; }
+    .ba-good { color: #86efac; }
+    .ba-box pre {
+      margin: 0;
+      font-family: var(--mono);
+      font-size: 11.8px;
+      line-height: 1.55;
+      color: #e2e8f0;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 0 48px;
+      color: var(--text-muted);
+      font-size: 13.5px;
+    }
+    .foot-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    .foot-links {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+    .foot-links a { text-decoration: none; color: var(--text-dim); }
+    .foot-links a:hover { color: var(--accent); }
+
+    @media (max-width: 920px) {
+      .hero, .playground, .pillars, .split-2, .ba-grid {
+        grid-template-columns: 1fr;
+      }
+      .nav-links { display: none; }
+    }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <h1>SqlMigrationGuard v3.0.0</h1>
-    <div class="sub">Roslyn + Microsoft ScriptDom AST migration analyzer, cross-migration schema timeline, Expand-Contract zero-downtime planner, GitHub Action &amp; MCP server for SQL Server, PostgreSQL &amp; EF Core.</div>
-    <div class="cta">
-      <a class="btn" href="https://www.nuget.org/packages/SqlMigrationGuard">NuGet Package</a>
-      <a class="btn sec" href="https://github.com/pratikcghag/SqlMigrationGuard">GitHub Repo</a>
+
+  <!-- Sticky Navbar -->
+  <header class="nav">
+    <div class="nav-inner">
+      <a href="#" class="brand">
+        <span class="brand-icon">SG</span>
+        <span>SqlMigrationGuard</span>
+        <span class="ver-pill">v4.0.0</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#playground">Live Playground</a>
+        <a href="#setup">Quickstart</a>
+        <a href="#enterprise">Enterprise &amp; Baseline</a>
+        <a href="#rules">20 Rules</a>
+        <a href="llms.txt">llms.txt</a>
+      </nav>
+      <div class="nav-cta">
+        <a class="btn btn-ghost" href="https://github.com/pratikcghag/SqlMigrationGuard" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn btn-primary" href="https://www.nuget.org/packages/SqlMigrationGuard" target="_blank" rel="noopener">Install via NuGet</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- Hero -->
+    <div class="hero">
+      <div>
+        <div class="eyebrow">
+          <span class="dot"></span>
+          <span>Roslyn C# AST + Microsoft ScriptDom T-SQL AST · Zero DB Connection</span>
+        </div>
+        <h1>Stop risky migrations <span class="grad">before they lock production.</span></h1>
+        <p class="hero-sub">
+          Static migration safety gate for <strong>EF Core, SQL Server, and PostgreSQL</strong>. Catch table-rebuilding <code>ALTER COLUMN</code>s, offline index builds, and rolling-deploy breakers in your IDE, GitHub Actions, and AI coding agents.
+        </p>
+
+        <div class="install-card">
+          <div class="install-tabs" role="tablist">
+            <button class="install-tab active" onclick="setInstallTab(0, this)">.NET CLI</button>
+            <button class="install-tab" onclick="setInstallTab(1, this)">Roslyn IDE Analyzer</button>
+            <button class="install-tab" onclick="setInstallTab(2, this)">GitHub Action</button>
+            <button class="install-tab" onclick="setInstallTab(3, this)">MCP (Claude / Cursor)</button>
+          </div>
+          <div class="install-cmd-row">
+            <code><span class="prompt">$</span><span id="hero-cmd">dotnet tool install -g SqlMigrationGuard</span></code>
+            <button class="copy-btn" onclick="copyText(document.getElementById('hero-cmd').textContent, this)">Copy</button>
+          </div>
+        </div>
+
+        <div class="metrics">
+          <span><strong>20</strong> AST Safety Rules</span>
+          <span>·</span>
+          <span><strong>.NET 8, 9 &amp; 10+</strong></span>
+          <span>·</span>
+          <span><strong>0</strong> DB Credentials Needed</span>
+          <span>·</span>
+          <span><strong>MIT</strong> Open Source</span>
+        </div>
+      </div>
+
+      <!-- Realistic IDE Preview -->
+      <div class="ide-window" aria-label="Visual Studio Roslyn Analyzer preview">
+        <div class="ide-bar">
+          <div class="dots"><span class="d-r"></span><span class="d-y"></span><span class="d-g"></span></div>
+          <span>20261221_UpdateOrdersSchema.cs — SqlMigrationGuard.Analyzers</span>
+          <span style="color:#f87171;white-space:nowrap;flex-shrink:0">2 Errors · 1 Warning</span>
+        </div>
+        <div class="ide-body">
+          <div><span class="kw">protected override void</span> <span class="fn">Up</span>(<span class="tp">MigrationBuilder</span> migrationBuilder)</div>
+          <div>{</div>
+          <div>&nbsp;&nbsp;<span class="cm">// Breaks active blue/green pods still reading LegacyStatus</span></div>
+          <div>&nbsp;&nbsp;<span class="squiggle-err">migrationBuilder.<span class="fn">DropColumn</span>(<span class="st">"LegacyStatus"</span>, <span class="st">"Orders"</span>)</span>;</div>
+          <div style="height:6px"></div>
+          <div>&nbsp;&nbsp;<span class="cm">// Fails on populated tables without default + batched backfill</span></div>
+          <div>&nbsp;&nbsp;<span class="squiggle-err">migrationBuilder.<span class="fn">AddColumn</span>&lt;<span class="kw">string</span>&gt;(<span class="st">"TenantId"</span>, <span class="st">"Orders"</span>, nullable: <span class="kw">false</span>)</span>;</div>
+          <div style="height:6px"></div>
+          <div>&nbsp;&nbsp;<span class="cm">// Embedded SQL parsed via Microsoft ScriptDom AST:</span></div>
+          <div>&nbsp;&nbsp;<span class="squiggle-warn">migrationBuilder.<span class="fn">Sql</span>(<span class="st">"CREATE INDEX IX_Orders_Date ON dbo.Orders(CreatedAt);"</span>)</span>;</div>
+          <div>}</div>
+
+          <div class="ide-diag">
+            <div class="ide-diag-title">
+              <span>SMG004 · Non-nullable column added without default value</span>
+              <span style="color:#94a3b8;font-weight:500">EF Core AST</span>
+            </div>
+            <div style="color:#cbd5e1">EF Core AddColumn 'TenantId' on 'Orders' specifies nullable: false without defaultValue. Add nullable first, backfill in batches, then alter to NOT NULL.</div>
+            <div class="ide-fix">💡 Quick Fix (Ctrl+.): Suppress SMG004 with // sqlguard-ignore (reviewed zero-downtime exception)</div>
+          </div>
+        </div>
+      </div>
     </div>
 
-    <h2>Quickstart</h2>
-    <pre><code>dotnet tool install -g SqlMigrationGuard
-sqlguard init --dialect sqlserver --github-action
-sqlguard scan ./Migrations --diff-base origin/main --format html -o report.html
-sqlguard plan ./Migrations</code></pre>
+    <!-- Live Interactive Playground -->
+    <section id="playground">
+      <div class="sec-head">
+        <div>
+          <div class="sec-kicker">Interactive Demo</div>
+          <h2 class="sec-title">Try the Migration Analyzer in Your Browser</h2>
+          <p class="sec-desc">Pick a real-world migration hazard or edit the C# / SQL snippet below to preview instant findings and zero-downtime Expand-Contract plans.</p>
+        </div>
+      </div>
 
-    <h2>GitHub Action</h2>
-    <pre><code>- uses: pratikcghag/SqlMigrationGuard@v3
+      <div class="playground">
+        <div class="pg-col">
+          <div class="pg-toolbar">
+            <div class="preset-group">
+              <button class="preset-btn active" onclick="loadPreset('efcore', this)">EF Core Migration (.cs)</button>
+              <button class="preset-btn" onclick="loadPreset('tsql', this)">SQL Server DDL (.sql)</button>
+              <button class="preset-btn" onclick="loadPreset('postgres', this)">PostgreSQL (.sql)</button>
+              <button class="preset-btn" onclick="loadPreset('safe', this)">Safe Expand-Contract ✓</button>
+            </div>
+          </div>
+          <textarea id="pg-input" class="pg-editor" spellcheck="false" oninput="runPlayground()"></textarea>
+        </div>
+
+        <div class="pg-col">
+          <div class="pg-toolbar">
+            <span style="font-size:12.5px;font-weight:600;color:var(--text-dim)">Live Analysis &amp; Expand-Contract Remediation</span>
+            <span id="pg-badge" class="badge b-err">2 Errors · 1 Warning</span>
+          </div>
+          <div id="pg-output" class="pg-results"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4 Ways to Use -->
+    <section id="setup">
+      <div class="sec-head">
+        <div>
+          <div class="sec-kicker">30-Second Integration</div>
+          <h2 class="sec-title">Everywhere Your Team Writes Migrations</h2>
+          <p class="sec-desc">One shared rule catalog (<code>SMG001</code>–<code>SMG020</code>) across Visual Studio/Rider, local CLI, GitHub Actions, and MCP-enabled AI agents.</p>
+        </div>
+      </div>
+
+      <div class="pillars">
+        <div class="card">
+          <div class="card-top">
+            <span class="card-tag">01 · IDE &amp; DOTNET BUILD</span>
+            <h3>Native Roslyn Analyzer &amp; Lightbulb CodeFix</h3>
+            <p>Flags dangerous <code>MigrationBuilder</code> calls and embedded <code>migrationBuilder.Sql(...)</code> strings as soon as <code>dotnet ef migrations add</code> scaffolds a file.</p>
+          </div>
+          <div class="code-wrap">
+            <button class="copy-btn" onclick="copyBlock(this)">Copy</button>
+            <pre><code>&lt;!-- Add to your Migrations .csproj or Directory.Build.props --&gt;
+&lt;PackageReference Include="SqlMigrationGuard.Analyzers"
+                  Version="4.0.0"
+                  PrivateAssets="all" /&gt;</code></pre>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="card-tag">02 · GITHUB ACTIONS CI GATE</span>
+            <h3>Sticky PR Comment + GitHub Code Scanning SARIF</h3>
+            <p>Updates a single sticky PR comment in-place across pushes (zero comment spam) with a collapsible Expand-Contract SQL remediation plan.</p>
+          </div>
+          <div class="code-wrap">
+            <button class="copy-btn" onclick="copyBlock(this)">Copy</button>
+            <pre><code>- uses: pratikcghag/SqlMigrationGuard@v4
   with:
-    path: ./src
-    diff-base: origin/main
-    comment-on-pr: true
-    upload-sarif: true</code></pre>
+    path: .
+    diff-base: origin/${{ github.base_ref }}
+    engine-edition: azure-sql
+    comment-on-pr: 'true'
+    upload-sarif: 'true'</code></pre>
+          </div>
+        </div>
 
-    <h2>Rule Reference (20 AST-Backed Rules)</h2>
-    <input id="q" class="search" type="search" placeholder="Filter rules by ID, SQL keyword, or dialect (e.g. SMG004, CONCURRENTLY, PRIMARY KEY)..." />
-    <div id="rules"></div>
-  </div>
-  <script>
-    const RULES = [
-      ["SMG001","Error","All","Destructive DROP TABLE detected","Use expand-and-contract: remove code references first, deploy, then drop in a follow-up migration."],
-      ["SMG002","Error","All","Destructive DROP COLUMN detected","Remove application reads/writes first so rolling pods don't fail, then drop in a later release."],
-      ["SMG003","Error","All","TRUNCATE TABLE detected","Acquires Sch-M lock and wipes data without row-level logging; use batched DELETE instead."],
-      ["SMG004","Error","All","Non-nullable column added without default","Context-aware: skips newly created tables. Add nullable first, backfill in batches, then alter to NOT NULL."],
-      ["SMG005","Warning","SQL Server","CREATE INDEX without ONLINE = ON","Add WITH (ONLINE = ON) on Azure SQL / Enterprise to avoid blocking writes."],
-      ["SMG006","Warning","All","ALTER COLUMN lock / table-rebuild hazard","Use an expand-and-contract shadow column for type changes on large production tables."],
-      ["SMG007","Warning","All","Foreign key added without matching index","Cross-migration timeline aware: add CreateIndex / CREATE INDEX on the FK column(s)."],
-      ["SMG008","Warning","All","In-place rename breaks zero-downtime deploys","Add new column/table, dual-write, switch reads, then drop the old name."],
-      ["SMG009","Warning","PostgreSQL","PostgreSQL CREATE INDEX without CONCURRENTLY","Use CREATE INDEX CONCURRENTLY outside a transaction block."],
-      ["SMG010","Error","All","Unbounded UPDATE / DELETE without WHERE","Add an explicit WHERE filter or batch with TOP (N)."],
-      ["SMG011","Warning","SQL Server","ADD CONSTRAINT without WITH NOCHECK","Use WITH NOCHECK ADD CONSTRAINT, then validate separately with WITH CHECK CHECK CONSTRAINT."],
-      ["SMG012","Warning","SQL Server","Dynamic SQL execution (sp_executesql / EXEC)","Prefer explicit static DDL so automated gates and reviewers can verify safety."],
-      ["SMG013","Info","SQL Server","Transactional T-SQL script missing SET XACT_ABORT ON","Add SET XACT_ABORT ON; at the top of multi-statement transactional scripts."],
-      ["SMG014","Info","SQL Server","Transactional DDL missing SET LOCK_TIMEOUT","Add SET LOCK_TIMEOUT 5000; to prevent cascading blocking chains."],
-      ["SMG015","Warning","All","DROP INDEX without ONLINE = ON / CONCURRENTLY","Verify index usage stats and drop online/concurrently."],
-      ["SMG016","Warning","All","Unbatched UPDATE / DELETE backfill","Batch updates with TOP (5000) loop to avoid transaction log bloat and lock escalation."],
-      ["SMG017","Info","All","Unbounded NVARCHAR(MAX) / VARCHAR(MAX) column","Specify an explicit MaxLength unless large payloads are truly required."],
-      ["SMG018","Warning","All","SELECT * in CREATE VIEW or INSERT ... SELECT","List columns explicitly so schema changes never silently break views or inserts."],
-      ["SMG019","Warning","All","Duplicate / redundant index across migrations","Cross-migration timeline detected an existing index on the exact same table and columns."],
-      ["SMG020","Warning","All","CREATE TABLE missing PRIMARY KEY","Define a PRIMARY KEY to prevent SQL Server heaps and PostgreSQL logical replication failures."]
-    ];
-    const el = document.getElementById("rules");
-    function render(filter = "") {
-      const f = filter.trim().toLowerCase();
-      el.innerHTML = RULES.filter(r => !f || r.join(" ").toLowerCase().includes(f)).map(([id, sev, dial, title, fix]) => {
-        const cls = sev === "Error" ? "err" : sev === "Warning" ? "warn" : "info";
-        return `<div class="rule" id="${id}"><div><span class="badge ${cls}">${sev}</span><span class="badge dial">${dial}</span><strong>${id}</strong> — ${title}</div><div style="color:#94a3b8;margin-top:6px">${fix}</div></div>`;
-      }).join("");
+        <div class="card">
+          <div class="card-top">
+            <span class="card-tag">03 · .NET GLOBAL CLI</span>
+            <h3>Local Scanning, Git-Diff Gate &amp; HTML Reports</h3>
+            <p>Multi-targeted for .NET 8, 9, and 10+. Outputs terminal text, Markdown, JSON, SARIF 2.1.0, or a self-contained dark-mode HTML risk dashboard.</p>
+          </div>
+          <div class="code-wrap">
+            <button class="copy-btn" onclick="copyBlock(this)">Copy</button>
+            <pre><code>dotnet tool install -g SqlMigrationGuard
+sqlguard init --dialect sqlserver --github-action
+sqlguard scan . --diff-base origin/main
+sqlguard plan ./Migrations</code></pre>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-top">
+            <span class="card-tag">04 · AI AGENTS (OFFICIAL MCP REGISTRY)</span>
+            <h3>7 Local MCP Tools for Claude, Cursor &amp; Copilot</h3>
+            <p>Published as <code>io.github.pratikcghag/sqlmigrationguard</code>. Lets AI coding assistants verify and rewrite migrations before committing.</p>
+          </div>
+          <div class="code-wrap">
+            <button class="copy-btn" onclick="copyBlock(this)">Copy</button>
+            <pre><code>{
+  "mcpServers": {
+    "sql-migration-guard": {
+      "command": "sqlguard",
+      "args": ["mcp"]
     }
-    document.getElementById("q").addEventListener("input", e => render(e.target.value));
-    render();
+  }
+}</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Enterprise Governance & Brownfield Baseline -->
+    <section id="enterprise">
+      <div class="sec-head">
+        <div>
+          <div class="sec-kicker">Built for Real Production Repos</div>
+          <h2 class="sec-title">Brownfield Baselining &amp; Engine Governance</h2>
+          <p class="sec-desc">Adopt on a 5-year-old ERP with 300+ historical migrations in 10 seconds without rewriting history or dealing with edition mismatches.</p>
+        </div>
+      </div>
+
+      <div class="split-2">
+        <div class="feat-list">
+          <div class="feat">
+            <h4>🛡️ 10-Second Legacy Baseline (<code>sqlguard baseline</code>)</h4>
+            <p>Snapshots SHA-256 fingerprints of existing historical findings into <code>.sqlguard.baseline.json</code>. Day-1 CI turns green immediately while every newly added or modified migration is strictly gated.</p>
+          </div>
+          <div class="feat">
+            <h4>⚙️ Engine-Edition Smarts (<code>engineEdition</code>)</h4>
+            <p>SQL Server Standard Edition rejects <code>WITH (ONLINE = ON)</code> with a syntax/edition error. Setting <code>"engineEdition": "sqlserver-standard"</code> automatically switches <code>SMG005</code> to maintenance-window + <code>SET LOCK_TIMEOUT</code> guidance.</p>
+          </div>
+          <div class="feat">
+            <h4>🔒 Protected High-Traffic Tables (<code>protectedTables</code>)</h4>
+            <p>Declare mission-critical tables like <code>["Orders", "LedgerEntries", "Users"]</code> to automatically escalate <code>Warning</code>s (like <code>ALTER COLUMN</code> or missing FK indexes) into blocking CI <code>Error</code>s.</p>
+          </div>
+        </div>
+
+        <div class="code-wrap">
+          <button class="copy-btn" onclick="copyBlock(this)">Copy</button>
+          <pre><code>{
+  "$schema": "https://pratikcghag.github.io/SqlMigrationGuard/schema.json",
+  "dialect": "sqlserver",
+  "engineEdition": "azure-sql",
+  "protectedTables": [
+    "Orders",
+    "LedgerEntries",
+    "Users"
+  ],
+  "excludePaths": [
+    "Migrations/Archive",
+    "TestData"
+  ],
+  "rules": {
+    "SMG005": "error",
+    "SMG013": "info",
+    "SMG014": "warning"
+  }
+}</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- 20 Rules Catalog -->
+    <section id="rules">
+      <div class="sec-head">
+        <div>
+          <div class="sec-kicker">Complete Rule Reference</div>
+          <h2 class="sec-title">20 AST-Backed Safety Rules</h2>
+          <p class="sec-desc">Click any rule to view why it causes production incidents and compare the unsafe migration against the zero-downtime Expand-Contract pattern.</p>
+        </div>
+      </div>
+
+      <div class="filters-bar">
+        <div class="pill-filters" id="sev-filters">
+          <button class="filter-pill active" onclick="setFilter('all', this)">All Rules (20)</button>
+          <button class="filter-pill" onclick="setFilter('Error', this)">Errors (5)</button>
+          <button class="filter-pill" onclick="setFilter('Warning', this)">Warnings (12)</button>
+          <button class="filter-pill" onclick="setFilter('Info', this)">Info (3)</button>
+          <button class="filter-pill" onclick="setFilter('SQL Server', this)">SQL Server</button>
+          <button class="filter-pill" onclick="setFilter('PostgreSQL', this)">PostgreSQL</button>
+        </div>
+        <input id="rule-search" class="search-box" type="search" placeholder="Search rules (e.g. SMG004, DROP COLUMN, CONCURRENTLY, FK)..." oninput="renderRules()" />
+      </div>
+
+      <div id="rules-list" class="rules-grid"></div>
+    </section>
+
+  </main>
+
+  <footer>
+    <div class="container foot-inner">
+      <div>
+        <strong>SqlMigrationGuard v4.0.0</strong> · Built by <a href="https://github.com/pratikcghag" style="color:var(--text)">Pratik C. Ghag</a> · MIT License
+      </div>
+      <div class="foot-links">
+        <a href="https://github.com/pratikcghag/SqlMigrationGuard">GitHub</a>
+        <a href="https://www.nuget.org/packages/SqlMigrationGuard">NuGet CLI</a>
+        <a href="https://www.nuget.org/packages/SqlMigrationGuard.Analyzers">NuGet Analyzer</a>
+        <a href="https://github.com/marketplace/actions/sqlmigrationguard">GitHub Marketplace</a>
+        <a href="llms.txt">llms.txt</a>
+        <a href="schema.json">schema.json</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const HERO_CMDS = [
+      "dotnet tool install -g SqlMigrationGuard",
+      "dotnet add package SqlMigrationGuard.Analyzers",
+      "uses: pratikcghag/SqlMigrationGuard@v4",
+      "sqlguard mcp"
+    ];
+
+    function setInstallTab(idx, btn) {
+      document.querySelectorAll('.install-tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('hero-cmd').textContent = HERO_CMDS[idx];
+    }
+
+    function copyText(text, btn) {
+      navigator.clipboard.writeText(text);
+      const prev = btn.textContent;
+      btn.textContent = "Copied ✓";
+      btn.classList.add('copied');
+      setTimeout(() => { btn.textContent = prev; btn.classList.remove('copied'); }, 1600);
+    }
+
+    function copyBlock(btn) {
+      const code = btn.parentElement.querySelector('code').innerText;
+      copyText(code, btn);
+    }
+
+    const PRESETS = {
+      efcore: `protected override void Up(MigrationBuilder migrationBuilder)
+{
+    migrationBuilder.DropColumn(name: "LegacyStatus", table: "Orders");
+
+    migrationBuilder.AddColumn<string>(
+        name: "CostCenter",
+        table: "Orders",
+        nullable: false);
+
+    migrationBuilder.AddForeignKey(
+        name: "FK_Orders_Customers",
+        table: "Orders",
+        column: "CustomerId",
+        principalTable: "Customers",
+        principalColumn: "Id");
+}`,
+      tsql: `BEGIN TRANSACTION;
+
+CREATE NONCLUSTERED INDEX IX_Invoices_IssuedAt
+ON dbo.Invoices (IssuedAtUtc);
+
+ALTER TABLE dbo.Invoices
+ALTER COLUMN TotalAmount DECIMAL(18, 4) NOT NULL;
+
+UPDATE dbo.Invoices SET CurrencyCode = 'USD';
+
+COMMIT;`,
+      postgres: `CREATE INDEX idx_users_email ON public.users (email);
+
+ALTER TABLE public.users ADD COLUMN tenant_id uuid NOT NULL;
+
+DROP TABLE public.legacy_sessions;`,
+      safe: `// Phase 1 (Expand): Nullable column + online index with lock timeout
+SET XACT_ABORT ON;
+SET LOCK_TIMEOUT 5000;
+
+ALTER TABLE dbo.Orders ADD CostCenter NVARCHAR(64) NULL;
+
+CREATE NONCLUSTERED INDEX IX_Orders_CustomerId
+ON dbo.Orders (CustomerId)
+WITH (ONLINE = ON);`
+    };
+
+    function loadPreset(key, btn) {
+      document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      document.getElementById('pg-input').value = PRESETS[key];
+      runPlayground();
+    }
+
+    function runPlayground() {
+      const code = document.getElementById('pg-input').value;
+      const findings = [];
+
+      if (/DropTable\s*\(|\bDROP\s+TABLE\b/i.test(code) && !/sqlguard-ignore.*SMG001/i.test(code)) {
+        findings.push({ id: "SMG001", sev: "Error", title: "Destructive DROP TABLE detected",
+          msg: "Dropping a table in a forward migration causes irreversible data loss and breaks active pods.",
+          fix: "1. Stop reading/writing table in app vN+1\n2. Drain old deployment slots & snapshot backup\n3. Drop table in follow-up release vN+2" });
+      }
+      if (/DropColumn\s*\(|\bDROP\s+COLUMN\b/i.test(code) && !/sqlguard-ignore.*SMG002/i.test(code)) {
+        findings.push({ id: "SMG002", sev: "Error", title: "Destructive DROP COLUMN detected",
+          msg: "Active blue/green app instances still selecting this column will crash immediately on deploy.",
+          fix: "1. Ignore column in EF Core model & deploy app first\n2. Wait for rolling pods to drain\n3. Drop column in a subsequent migration" });
+      }
+      if (/\bTRUNCATE\s+TABLE\b/i.test(code)) {
+        findings.push({ id: "SMG003", sev: "Error", title: "TRUNCATE TABLE detected",
+          msg: "Acquires a Sch-M lock and irreversibly wipes all rows.",
+          fix: "Use batched DELETE TOP (5000) loops or an explicit operational runbook." });
+      }
+      if ((/AddColumn[\s\S]*?nullable:\s*false/i.test(code) && !/defaultValue/i.test(code)) ||
+          (/\bADD\s+(?:COLUMN\s+)?\w+\s+[\w()]+\s+NOT\s+NULL\b/i.test(code) && !/\bDEFAULT\b/i.test(code))) {
+        findings.push({ id: "SMG004", sev: "Error", title: "Non-nullable column added without default",
+          msg: "Fails immediately or rewrites the table under an exclusive lock on populated tables.",
+          fix: "Phase 1: ALTER TABLE ... ADD Col NULL;\nPhase 2: UPDATE TOP (5000) ... WHERE Col IS NULL;\nPhase 3: ALTER TABLE ... ALTER COLUMN Col NOT NULL;" });
+      }
+      if (/\bCREATE\s+(?:UNIQUE\s+)?(?:NONCLUSTERED\s+)?INDEX\b/i.test(code) && !/ONLINE\s*=\s*ON|CONCURRENTLY/i.test(code)) {
+        const isPg = /\bpublic\.|\buuid\b/i.test(code);
+        findings.push({
+          id: isPg ? "SMG009" : "SMG005",
+          sev: "Warning",
+          title: isPg ? "PostgreSQL CREATE INDEX without CONCURRENTLY" : "SQL Server CREATE INDEX without ONLINE = ON",
+          msg: "Offline index builds block concurrent INSERT/UPDATE/DELETE writes until completion.",
+          fix: isPg ? "CREATE INDEX CONCURRENTLY idx_name ON public.table (col);" : "SET LOCK_TIMEOUT 5000;\nCREATE NONCLUSTERED INDEX ... WITH (ONLINE = ON);"
+        });
+      }
+      if (/AlterColumn|\bALTER\s+COLUMN\b/i.test(code)) {
+        findings.push({ id: "SMG006", sev: "Warning", title: "ALTER COLUMN lock / table-rebuild hazard",
+          msg: "Type or nullability changes can scan or rebuild the entire table under a Sch-M lock.",
+          fix: "Expand a shadow column with the target type, dual-write + batch backfill, then switch reads." });
+      }
+      if (/AddForeignKey|\bFOREIGN\s+KEY\b/i.test(code) && !/CreateIndex|\bCREATE\s+.*INDEX\b/i.test(code)) {
+        findings.push({ id: "SMG007", sev: "Warning", title: "Foreign key added without matching index",
+          msg: "Unindexed FK columns cause full table scans on joins and cascading parent deletes.",
+          fix: "Add migrationBuilder.CreateIndex(...) on the FK column in the same migration." });
+      }
+      const muts = code.match(/\b(?:UPDATE|DELETE\s+FROM)\s+[^\r\n;]+/gi) || [];
+      if (muts.some(m => !/\bWHERE\b/i.test(m))) {
+        findings.push({ id: "SMG010", sev: "Error", title: "Unbounded UPDATE / DELETE without WHERE",
+          msg: "Mutates every row in the table in a single transaction, risking log exhaustion and full table locks.",
+          fix: "Add an explicit WHERE filter and batch in chunks: UPDATE TOP (5000) ... WHERE ..." });
+      }
+      if (/\bBEGIN\s+TRAN/i.test(code) && !/XACT_ABORT\s+ON/i.test(code)) {
+        findings.push({ id: "SMG013", sev: "Info", title: "Transactional T-SQL missing SET XACT_ABORT ON",
+          msg: "Without XACT_ABORT ON, mid-batch errors in SQL Server can leave transactions open.",
+          fix: "Prepend SET XACT_ABORT ON; SET LOCK_TIMEOUT 5000;" });
+      }
+
+      const errs = findings.filter(f => f.sev === "Error").length;
+      const warns = findings.filter(f => f.sev === "Warning").length;
+      const infos = findings.filter(f => f.sev === "Info").length;
+
+      const badge = document.getElementById('pg-badge');
+      if (findings.length === 0) {
+        badge.className = "badge";
+        badge.style.background = "rgba(34,197,94,0.16)";
+        badge.style.color = "#86efac";
+        badge.style.border = "1px solid rgba(34,197,94,0.4)";
+        badge.textContent = "✓ 0 Hazards · Safe to Deploy";
+        document.getElementById('pg-output').innerHTML = `
+          <div class="pg-item" style="border-color:rgba(34,197,94,0.4)">
+            <strong style="color:#86efac">✅ Safe Migration Pattern Verified</strong>
+            <p style="margin:6px 0 0;color:var(--text-dim)">No destructive DDL, offline index locks, or unbounded mutations detected.</p>
+          </div>`;
+        return;
+      }
+
+      badge.style = "";
+      badge.className = errs > 0 ? "badge b-err" : "badge b-warn";
+      badge.textContent = `${errs} Error(s) · ${warns} Warning(s)${infos ? ` · ${infos} Info` : ''}`;
+
+      document.getElementById('pg-output').innerHTML = findings.map(f => {
+        const cls = f.sev === "Error" ? "b-err" : f.sev === "Warning" ? "b-warn" : "b-info";
+        return `<div class="pg-item">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+            <span class="badge ${cls}">${f.sev}</span>
+            <strong style="font-family:var(--mono);color:var(--accent)">${f.id}</strong>
+            <strong>${f.title}</strong>
+          </div>
+          <div style="color:var(--text-dim)">${f.msg}</div>
+          <div class="pg-fix">${f.fix}</div>
+        </div>`;
+      }).join('');
+    }
+
+    const RULES = [
+      ["SMG001","Error","All","Destructive DROP TABLE detected",
+       "Dropping a table in a forward migration causes irreversible data loss and crashes active pods during rolling or blue/green deployments.",
+       "migrationBuilder.DropTable(name: \"LegacyOrders\");",
+       "// Release N: remove DbSet & code references\n// Release N+1 (after slot drain & backup):\n// sqlguard-ignore: SMG001 -- decommissioned in v2.4\nmigrationBuilder.DropTable(name: \"LegacyOrders\");"],
+      ["SMG002","Error","All","Destructive DROP COLUMN detected",
+       "Older application instances still running during a deployment continue selecting removed columns, causing immediate 500 SQL errors.",
+       "migrationBuilder.DropColumn(\"LegacyStatus\", \"Orders\");",
+       "// 1. Ignore property in OnModelCreating & deploy app\n// 2. Drop column in next release:\n// sqlguard-ignore: SMG002 -- unreferenced since v2.4\nmigrationBuilder.DropColumn(\"LegacyStatus\", \"Orders\");"],
+      ["SMG003","Error","All","TRUNCATE TABLE detected in migration",
+       "TRUNCATE TABLE acquires a schema-modification (Sch-M) lock and wipes data irreversibly without row-level logging.",
+       "TRUNCATE TABLE dbo.AuditEvents;",
+       "WHILE 1 = 1 BEGIN\n  DELETE TOP (5000) FROM dbo.AuditEvents WHERE CreatedUtc < '2025-01-01';\n  IF @@ROWCOUNT = 0 BREAK;\nEND"],
+      ["SMG004","Error","All","Non-nullable column added without default value",
+       "Adding a NOT NULL column without a default fails immediately on populated tables (context-aware: skips tables created earlier in the same migration).",
+       "migrationBuilder.AddColumn<Guid>(\n  \"TenantId\", \"Orders\", nullable: false);",
+       "// 1. Expand nullable:\nmigrationBuilder.AddColumn<Guid>(\"TenantId\", \"Orders\", nullable: true);\n// 2. Batch backfill rows\n// 3. Contract to NOT NULL in follow-up migration"],
+      ["SMG005","Warning","SQL Server","SQL Server CREATE INDEX without ONLINE = ON",
+       "Offline index builds acquire shared/table locks that block concurrent writes for minutes on large production tables. Edition-aware for Standard vs Azure/Enterprise.",
+       "CREATE NONCLUSTERED INDEX IX_Orders_CustomerId\nON dbo.Orders (CustomerId);",
+       "SET LOCK_TIMEOUT 5000;\nCREATE NONCLUSTERED INDEX IX_Orders_CustomerId\nON dbo.Orders (CustomerId) WITH (ONLINE = ON);"],
+      ["SMG006","Warning","All","ALTER COLUMN lock / table-rebuild hazard",
+       "Changing column types or narrowing lengths can rewrite every data page under an exclusive Sch-M / ACCESS EXCLUSIVE lock.",
+       "ALTER TABLE dbo.Invoices\nALTER COLUMN Amount DECIMAL(18,4) NOT NULL;",
+       "-- 1. Add shadow column AmountV2 DECIMAL(18,4) NULL\n-- 2. Dual-write & batch backfill\n-- 3. Switch app reads, then drop old column later"],
+      ["SMG007","Warning","All","Foreign key added without a matching index",
+       "Neither SQL Server nor PostgreSQL auto-indexes foreign key columns; missing FK indexes trigger full table scans on joins and parent deletes.",
+       "migrationBuilder.AddForeignKey(\n  \"FK_Orders_Users\", \"Orders\", \"UserId\", \"Users\");",
+       "migrationBuilder.CreateIndex(\"IX_Orders_UserId\", \"Orders\", \"UserId\");\nmigrationBuilder.AddForeignKey(\n  \"FK_Orders_Users\", \"Orders\", \"UserId\", \"Users\");"],
+      ["SMG008","Warning","All","In-place rename breaks zero-downtime deployments",
+       "Renaming a table or column in place breaks running instances expecting the old identifier during rolling rollouts.",
+       "migrationBuilder.RenameColumn(\n  \"Fname\", \"Users\", \"FirstName\");",
+       "// Add FirstName, dual-write Fname + FirstName,\n// backfill, switch reads, then drop Fname in vN+2"],
+      ["SMG009","Warning","PostgreSQL","PostgreSQL CREATE INDEX without CONCURRENTLY",
+       "Standard CREATE INDEX in PostgreSQL blocks all INSERT, UPDATE, and DELETE writes on the target table until index build finishes.",
+       "CREATE INDEX idx_orders_user ON public.orders (user_id);",
+       "CREATE INDEX CONCURRENTLY idx_orders_user\nON public.orders (user_id);"],
+      ["SMG010","Error","All","Unbounded UPDATE / DELETE without WHERE clause",
+       "Mutating or deleting every row in one statement bloats the transaction log and escalates to an exclusive full-table lock.",
+       "UPDATE dbo.Orders SET IsArchived = 0;",
+       "WHILE 1 = 1 BEGIN\n  UPDATE TOP (5000) dbo.Orders SET IsArchived = 0 WHERE IsArchived IS NULL;\n  IF @@ROWCOUNT = 0 BREAK;\nEND"],
+      ["SMG011","Warning","SQL Server","ADD CONSTRAINT without WITH NOCHECK",
+       "Adding a CHECK or FOREIGN KEY constraint with immediate validation scans the entire table under a Sch-M lock.",
+       "ALTER TABLE dbo.Orders ADD CONSTRAINT CK_Pos\nCHECK (Total >= 0);",
+       "ALTER TABLE dbo.Orders WITH NOCHECK ADD CONSTRAINT CK_Pos CHECK (Total >= 0);\nALTER TABLE dbo.Orders WITH CHECK CHECK CONSTRAINT CK_Pos;"],
+      ["SMG012","Warning","SQL Server","Dynamic SQL execution inside migration",
+       "Executing dynamic strings via sp_executesql or EXEC(...) hides DDL mutations from static analysis and reviewers.",
+       "EXEC('ALTER TABLE dbo.Orders DROP COLUMN OldCol');",
+       "-- Replace dynamic SQL with explicit, static DDL\n-- so AST analyzers and reviewers can verify locks."],
+      ["SMG013","Info","SQL Server","Multi-statement T-SQL missing SET XACT_ABORT ON",
+       "Without SET XACT_ABORT ON, a runtime statement failure mid-transaction can leave locks open or partially apply changes.",
+       "BEGIN TRAN;\nALTER TABLE dbo.A ADD X INT NULL;\nALTER TABLE dbo.B ADD Y INT NULL;\nCOMMIT;",
+       "SET XACT_ABORT ON;\nBEGIN TRAN;\nALTER TABLE dbo.A ADD X INT NULL;\nALTER TABLE dbo.B ADD Y INT NULL;\nCOMMIT;"],
+      ["SMG014","Info","SQL Server","Transactional DDL missing SET LOCK_TIMEOUT",
+       "Waiting indefinitely for a Sch-M lock queues all incoming SELECT and UPDATE queries behind the blocked DDL session.",
+       "BEGIN TRAN;\nALTER TABLE dbo.Orders ALTER COLUMN Code VARCHAR(32);\nCOMMIT;",
+       "SET XACT_ABORT ON;\nSET LOCK_TIMEOUT 5000;\nBEGIN TRAN;\nALTER TABLE dbo.Orders ALTER COLUMN Code VARCHAR(32);\nCOMMIT;"],
+      ["SMG015","Warning","All","DROP INDEX without ONLINE = ON / CONCURRENTLY",
+       "Offline index drops can acquire blocking locks and instantly regress production query plans that still rely on the index.",
+       "DROP INDEX IX_Orders_Legacy ON dbo.Orders;",
+       "DROP INDEX IX_Orders_Legacy ON dbo.Orders\nWITH (ONLINE = ON);"],
+      ["SMG016","Warning","All","Unbatched UPDATE / DELETE backfill in migration",
+       "Even with a WHERE clause, updating millions of rows in one statement triggers SQL Server lock escalation (>5,000 locks).",
+       "UPDATE dbo.Orders SET Region = 'US'\nWHERE Region IS NULL;",
+       "WHILE 1 = 1 BEGIN\n  UPDATE TOP (5000) dbo.Orders SET Region = 'US' WHERE Region IS NULL;\n  IF @@ROWCOUNT = 0 BREAK;\nEND"],
+      ["SMG017","Info","All","Unbounded NVARCHAR(MAX) / VARCHAR(MAX) column",
+       "Accidental MAX columns inflate query memory grants and cannot be used as b-tree index key columns.",
+       "migrationBuilder.AddColumn<string>(\n  \"Status\", \"Orders\", type: \"nvarchar(max)\");",
+       "migrationBuilder.AddColumn<string>(\n  \"Status\", \"Orders\", maxLength: 64, nullable: true);"],
+      ["SMG018","Warning","All","SELECT * used in CREATE VIEW or INSERT",
+       "SELECT * couples views and inserts to physical column order, silently corrupting or breaking queries when columns change.",
+       "CREATE VIEW dbo.ActiveOrders AS\nSELECT * FROM dbo.Orders WHERE IsActive = 1;",
+       "CREATE VIEW dbo.ActiveOrders AS\nSELECT Id, CustomerId, TotalAmount FROM dbo.Orders WHERE IsActive = 1;"],
+      ["SMG019","Warning","All","Duplicate / redundant index across migrations",
+       "Stateful SchemaTimeline catches indexes created on the exact same table and column signature as an earlier migration.",
+       "-- Migration 004:\nCREATE INDEX IX_Orders_Cust2 ON dbo.Orders (CustomerId);",
+       "-- Reuse existing IX_Orders_CustomerId from Migration 001\n-- or consolidate INCLUDE columns cleanly."],
+      ["SMG020","Warning","All","CREATE TABLE missing PRIMARY KEY",
+       "Tables without a PRIMARY KEY become fragmented SQL Server heaps and break Azure SQL / PostgreSQL logical replication & CDC.",
+       "CREATE TABLE dbo.WebhookLogs (\n  Payload NVARCHAR(1000) NOT NULL\n);",
+       "CREATE TABLE dbo.WebhookLogs (\n  Id BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_WebhookLogs PRIMARY KEY,\n  Payload NVARCHAR(1000) NOT NULL\n);"]
+    ];
+
+    let activeFilter = "all";
+
+    function setFilter(f, btn) {
+      activeFilter = f;
+      document.querySelectorAll('.filter-pill').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderRules();
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    }
+
+    function renderRules() {
+      const q = document.getElementById('rule-search').value.trim().toLowerCase();
+      const filtered = RULES.filter(([id, sev, dial, title, desc, bad, good]) => {
+        if (activeFilter !== "all") {
+          if (["Error","Warning","Info"].includes(activeFilter) && sev !== activeFilter) return false;
+          if (["SQL Server","PostgreSQL"].includes(activeFilter) && dial !== activeFilter && dial !== "All") return false;
+        }
+        if (!q) return true;
+        return [id, sev, dial, title, desc, bad, good].join(" ").toLowerCase().includes(q);
+      });
+
+      document.getElementById('rules-list').innerHTML = filtered.map(([id, sev, dial, title, desc, bad, good]) => {
+        const cls = sev === "Error" ? "b-err" : sev === "Warning" ? "b-warn" : "b-info";
+        return `<article class="rule-card" id="${id}">
+          <div class="rule-top">
+            <div class="rule-title-row">
+              <a class="rule-id" href="#${id}">${id}</a>
+              <span class="rule-name">${escapeHtml(title)}</span>
+            </div>
+            <div>
+              <span class="badge ${cls}">${sev}</span>
+              <span class="badge b-dial">${dial}</span>
+            </div>
+          </div>
+          <p class="rule-desc">${escapeHtml(desc)}</p>
+          <details class="rule-details">
+            <summary>Compare Unsafe Migration vs. Zero-Downtime Expand-Contract Pattern</summary>
+            <div class="ba-grid">
+              <div class="ba-box">
+                <span class="ba-label ba-bad">✗ Unsafe Migration</span>
+                <pre><code>${escapeHtml(bad)}</code></pre>
+              </div>
+              <div class="ba-box">
+                <span class="ba-label ba-good">✓ Safe Zero-Downtime Pattern</span>
+                <pre><code>${escapeHtml(good)}</code></pre>
+              </div>
+            </div>
+          </details>
+        </article>`;
+      }).join('');
+    }
+
+    loadPreset('efcore', document.querySelector('.preset-btn'));
+    renderRules();
   </script>
 </body>
 </html>

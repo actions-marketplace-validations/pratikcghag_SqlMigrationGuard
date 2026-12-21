@@ -8,6 +8,7 @@ namespace SqlMigrationGuard.Core.Parsing;
 /// Parses EF Core C# migrations using Roslyn's CSharpSyntaxTree.
 /// Walks only Up(MigrationBuilder) invocations (ignoring Down() and comments),
 /// tracks stateful schema context (tables &amp; indexes created in the same migration),
+/// resolves C# 11 raw string literals, interpolated constants, and local/field const strings,
 /// and extracts raw SQL strings from migrationBuilder.Sql(...) into TSqlAstAnalyzer.
 /// </summary>
 public static class RoslynEfCoreAnalyzer
@@ -17,6 +18,9 @@ public static class RoslynEfCoreAnalyzer
         var parsed = new ParsedMigration { UsedAstParser = true };
         var tree = CSharpSyntaxTree.ParseText(csharpCode);
         var root = tree.GetRoot();
+
+        // Collect const/readonly string declarations in the class/method so migrationBuilder.Sql(sqlConst) resolves cleanly.
+        var constants = CollectStringConstants(root);
 
         // Prefer Up(MigrationBuilder ...) method body; fall back to full root for standalone snippets.
         SyntaxNode scope = root.DescendantNodes()
@@ -39,7 +43,7 @@ public static class RoslynEfCoreAnalyzer
             {
                 case "CreateTable":
                 {
-                    var tableName = GetStringArg(args, "name", 0);
+                    var tableName = GetStringArg(args, "name", 0, constants);
                     parsed.RecordCreatedTable(tableName, line);
                     parsed.RecordDdl(line);
                     var constraintsArg = GetArgument(args, "constraints", -1);
@@ -53,7 +57,7 @@ public static class RoslynEfCoreAnalyzer
 
                 case "DropTable":
                 {
-                    var tableName = GetStringArg(args, "name", 0) ?? string.Empty;
+                    var tableName = GetStringArg(args, "name", 0, constants) ?? string.Empty;
                     parsed.DropTables.Add(new DropTableOp(tableName, line));
                     parsed.RecordDdl(line);
                     break;
@@ -61,8 +65,8 @@ public static class RoslynEfCoreAnalyzer
 
                 case "DropColumn":
                 {
-                    var colName = GetStringArg(args, "name", 0);
-                    var tableName = GetStringArg(args, "table", 1);
+                    var colName = GetStringArg(args, "name", 0, constants);
+                    var tableName = GetStringArg(args, "table", 1, constants);
                     parsed.DropColumns.Add(new DropColumnOp(tableName, colName, line));
                     parsed.RecordDdl(line);
                     break;
@@ -70,8 +74,8 @@ public static class RoslynEfCoreAnalyzer
 
                 case "DropIndex":
                 {
-                    var indexName = GetStringArg(args, "name", 0);
-                    var tableName = GetStringArg(args, "table", 1);
+                    var indexName = GetStringArg(args, "name", 0, constants);
+                    var tableName = GetStringArg(args, "table", 1, constants);
                     parsed.DropIndexes.Add(new DropIndexOp(indexName, tableName, IsOnlineOrConcurrent: false, line));
                     parsed.RecordDdl(line);
                     break;
@@ -79,13 +83,13 @@ public static class RoslynEfCoreAnalyzer
 
                 case "AddColumn":
                 {
-                    var colName = GetStringArg(args, "name", 0) ?? string.Empty;
-                    var tableName = GetStringArg(args, "table", 1) ?? string.Empty;
+                    var colName = GetStringArg(args, "name", 0, constants) ?? string.Empty;
+                    var tableName = GetStringArg(args, "table", 1, constants) ?? string.Empty;
                     var isNotNull = IsBoolArgFalse(args, "nullable");
                     var hasDefault = HasNamedArg(args, "defaultValue")
                         || HasNamedArg(args, "defaultValueSql")
                         || HasNamedArg(args, "computedColumnSql");
-                    var typeArg = GetStringArg(args, "type", -1);
+                    var typeArg = GetStringArg(args, "type", -1, constants);
                     var isUnboundedMax = typeArg is not null
                         && (typeArg.Equals("nvarchar(max)", StringComparison.OrdinalIgnoreCase)
                             || typeArg.Equals("varchar(max)", StringComparison.OrdinalIgnoreCase));
@@ -97,8 +101,8 @@ public static class RoslynEfCoreAnalyzer
 
                 case "AlterColumn":
                 {
-                    var colName = GetStringArg(args, "name", 0);
-                    var tableName = GetStringArg(args, "table", 1);
+                    var colName = GetStringArg(args, "name", 0, constants);
+                    var tableName = GetStringArg(args, "table", 1, constants);
                     parsed.AlterColumns.Add(new AlterColumnOp(tableName, colName, line));
                     parsed.RecordDdl(line);
                     break;
@@ -106,9 +110,9 @@ public static class RoslynEfCoreAnalyzer
 
                 case "CreateIndex":
                 {
-                    var indexName = GetStringArg(args, "name", 0);
-                    var tableName = GetStringArg(args, "table", 1);
-                    var cols = GetStringOrStringArrayArg(args, "column", "columns");
+                    var indexName = GetStringArg(args, "name", 0, constants);
+                    var tableName = GetStringArg(args, "table", 1, constants);
+                    var cols = GetStringOrStringArrayArg(args, "column", "columns", constants);
                     foreach (var c in cols)
                         parsed.RecordIndexedColumn(tableName, c);
 
@@ -119,8 +123,8 @@ public static class RoslynEfCoreAnalyzer
 
                 case "AddForeignKey":
                 {
-                    var tableName = GetStringArg(args, "table", 1);
-                    var cols = GetStringOrStringArrayArg(args, "column", "columns");
+                    var tableName = GetStringArg(args, "table", 1, constants);
+                    var cols = GetStringOrStringArrayArg(args, "column", "columns", constants);
                     parsed.AddForeignKeys.Add(new AddForeignKeyOp(tableName, cols, line));
                     parsed.RecordDdl(line);
                     break;
@@ -129,7 +133,7 @@ public static class RoslynEfCoreAnalyzer
                 case "RenameTable":
                 case "RenameColumn":
                 {
-                    var target = GetStringArg(args, "name", 0);
+                    var target = GetStringArg(args, "name", 0, constants);
                     parsed.Renames.Add(new RenameOp(methodName, target, line));
                     parsed.RecordDdl(line);
                     break;
@@ -138,7 +142,7 @@ public static class RoslynEfCoreAnalyzer
                 case "Sql":
                 {
                     var sqlArg = GetArgument(args, "sql", 0);
-                    var rawSql = TryExtractConstantString(sqlArg?.Expression);
+                    var rawSql = TryExtractConstantString(sqlArg?.Expression, constants);
                     if (!string.IsNullOrWhiteSpace(rawSql))
                     {
                         var sqlLine = sqlArg!.GetLocation().GetMappedLineSpan().StartLinePosition.Line + 1;
@@ -151,6 +155,22 @@ public static class RoslynEfCoreAnalyzer
         }
 
         return parsed;
+    }
+
+    private static Dictionary<string, string> CollectStringConstants(SyntaxNode root)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var declarator in root.DescendantNodes().OfType<VariableDeclaratorSyntax>())
+        {
+            if (declarator.Initializer?.Value is { } initExpr
+                && TryExtractConstantString(initExpr, map) is { } val)
+            {
+                map[declarator.Identifier.ValueText] = val;
+            }
+        }
+
+        return map;
     }
 
     private static string? GetMethodName(InvocationExpressionSyntax invocation) =>
@@ -189,15 +209,23 @@ public static class RoslynEfCoreAnalyzer
             && literal.IsKind(SyntaxKind.FalseLiteralExpression);
     }
 
-    private static string? GetStringArg(SeparatedSyntaxList<ArgumentSyntax> args, string name, int positionalFallback)
+    private static string? GetStringArg(
+        SeparatedSyntaxList<ArgumentSyntax> args,
+        string name,
+        int positionalFallback,
+        IReadOnlyDictionary<string, string> constants)
     {
         var arg = GetArgument(args, name, positionalFallback);
-        return TryExtractConstantString(arg?.Expression);
+        return TryExtractConstantString(arg?.Expression, constants);
     }
 
-    private static IReadOnlyList<string> GetStringOrStringArrayArg(SeparatedSyntaxList<ArgumentSyntax> args, string singleName, string pluralName)
+    private static IReadOnlyList<string> GetStringOrStringArrayArg(
+        SeparatedSyntaxList<ArgumentSyntax> args,
+        string singleName,
+        string pluralName,
+        IReadOnlyDictionary<string, string> constants)
     {
-        var single = GetStringArg(args, singleName, -1);
+        var single = GetStringArg(args, singleName, -1, constants);
         if (!string.IsNullOrEmpty(single))
             return [single];
 
@@ -207,25 +235,74 @@ public static class RoslynEfCoreAnalyzer
         var results = new List<string>();
         foreach (var literal in pluralArg.Expression.DescendantNodesAndSelf().OfType<LiteralExpressionSyntax>())
         {
-            if (literal.IsKind(SyntaxKind.StringLiteralExpression))
+            if (literal.IsKind(SyntaxKind.StringLiteralExpression) || literal.IsKind(SyntaxKind.Utf8StringLiteralExpression))
                 results.Add(literal.Token.ValueText);
         }
         return results;
     }
 
-    private static string? TryExtractConstantString(ExpressionSyntax? expression)
+    private static string? TryExtractConstantString(
+        ExpressionSyntax? expression,
+        IReadOnlyDictionary<string, string>? constants = null)
     {
         if (expression is null) return null;
 
         return expression switch
         {
-            LiteralExpressionSyntax lit when lit.IsKind(SyntaxKind.StringLiteralExpression) => lit.Token.ValueText,
+            // Classic "...", verbatim @"...", single-line/multi-line raw """...""", and UTF-8 string literals
+            LiteralExpressionSyntax lit when lit.IsKind(SyntaxKind.StringLiteralExpression)
+                || lit.IsKind(SyntaxKind.Utf8StringLiteralExpression)
+                || lit.Token.IsKind(SyntaxKind.MultiLineRawStringLiteralToken)
+                || lit.Token.IsKind(SyntaxKind.SingleLineRawStringLiteralToken) => lit.Token.ValueText,
+
+            // Interpolated strings ($"..." or $"""..."""): resolve known constants or preserve safe identifier placeholders
+            InterpolatedStringExpressionSyntax interp => ExtractInterpolatedString(interp, constants),
+
+            // Identifier referencing a const/local string variable (e.g. const string sql = """..."""; migrationBuilder.Sql(sql);)
+            IdentifierNameSyntax id when constants is not null && constants.TryGetValue(id.Identifier.ValueText, out var val) => val,
+
+            // nameof(Orders) -> "Orders"
+            InvocationExpressionSyntax inv when inv.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" }
+                && inv.ArgumentList.Arguments.Count == 1 => ExtractNameOf(inv.ArgumentList.Arguments[0].Expression),
+
             BinaryExpressionSyntax bin when bin.IsKind(SyntaxKind.AddExpression) =>
-                TryExtractConstantString(bin.Left) is { } left && TryExtractConstantString(bin.Right) is { } right
+                TryExtractConstantString(bin.Left, constants) is { } left && TryExtractConstantString(bin.Right, constants) is { } right
                     ? left + right
                     : null,
-            ParenthesizedExpressionSyntax paren => TryExtractConstantString(paren.Expression),
+
+            ParenthesizedExpressionSyntax paren => TryExtractConstantString(paren.Expression, constants),
             _ => null
         };
     }
+
+    private static string ExtractInterpolatedString(
+        InterpolatedStringExpressionSyntax interp,
+        IReadOnlyDictionary<string, string>? constants)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var part in interp.Contents)
+        {
+            switch (part)
+            {
+                case InterpolatedStringTextSyntax text:
+                    sb.Append(text.TextToken.ValueText);
+                    break;
+                case InterpolationSyntax hole:
+                    var resolved = TryExtractConstantString(hole.Expression, constants)
+                        ?? ExtractNameOf(hole.Expression)
+                        ?? "InterpolatedIdentifier";
+                    sb.Append(resolved);
+                    break;
+            }
+        }
+        return sb.ToString();
+    }
+
+    private static string? ExtractNameOf(ExpressionSyntax expr) =>
+        expr switch
+        {
+            IdentifierNameSyntax id => id.Identifier.ValueText,
+            MemberAccessExpressionSyntax mem => mem.Name.Identifier.ValueText,
+            _ => null
+        };
 }

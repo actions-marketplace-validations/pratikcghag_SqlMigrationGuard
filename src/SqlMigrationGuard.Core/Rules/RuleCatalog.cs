@@ -152,7 +152,8 @@ public static class RuleCatalog
         string filePath,
         string content,
         int line,
-        string message)
+        string message,
+        string? targetTable = null)
     {
         if (IsSuppressed(content, line, meta.Id))
             return null;
@@ -165,7 +166,8 @@ public static class RuleCatalog
             meta.Title,
             message,
             meta.Remediation,
-            GetLineSnippet(content, line));
+            GetLineSnippet(content, line),
+            targetTable);
     }
 }
 
@@ -198,7 +200,7 @@ internal sealed class DestructiveDropTableRule : AstMigrationRule
                 : op.FromEmbeddedSql
                     ? $"Embedded migrationBuilder.Sql() drops table '{op.TableName}'."
                     : $"Forward migration drops table '{op.TableName}'.";
-            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail);
+            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail, op.TableName);
             if (finding is not null) yield return finding;
         }
     }
@@ -220,7 +222,7 @@ internal sealed class DestructiveDropColumnRule : AstMigrationRule
             var detail = string.IsNullOrEmpty(op.ColumnName)
                 ? "Forward migration drops a column that running instances may still select."
                 : $"Forward migration drops column '{op.ColumnName}' that running instances may still select.";
-            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail);
+            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail, op.TableName);
             if (finding is not null) yield return finding;
         }
     }
@@ -242,7 +244,7 @@ internal sealed class TruncateTableRule : AstMigrationRule
             var detail = string.IsNullOrEmpty(op.TableName)
                 ? "Migration contains a TRUNCATE TABLE statement."
                 : $"Migration truncates table '{op.TableName}'.";
-            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail);
+            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail, op.TableName);
             if (finding is not null) yield return finding;
         }
     }
@@ -272,7 +274,7 @@ internal sealed class NonNullableColumnWithoutDefaultRule : AstMigrationRule
                 ? $"EF Core AddColumn '{op.ColumnName}' on '{op.TableName}' specifies nullable: false without defaultValue or defaultValueSql."
                 : $"SQL ALTER TABLE '{op.TableName}' ADD '{op.ColumnName}' defines a NOT NULL column without a DEFAULT constraint.";
 
-            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail);
+            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail, op.TableName);
             if (finding is not null) yield return finding;
         }
     }
@@ -304,7 +306,8 @@ internal sealed class OfflineIndexCreationRule : AstMigrationRule
 
             var finding = RuleCatalog.CreateFindingIfNotSuppressed(
                 Metadata, filePath, content, op.LineNumber,
-                "CREATE INDEX statement omits WITH (ONLINE = ON), which can block table writes in SQL Server.");
+                "CREATE INDEX statement omits WITH (ONLINE = ON), which can block table writes in SQL Server.",
+                op.TableName);
             if (finding is not null) yield return finding;
         }
     }
@@ -329,7 +332,7 @@ internal sealed class AlterColumnLockHazardRule : AstMigrationRule
             var detail = string.IsNullOrEmpty(op.ColumnName)
                 ? "Migration alters an existing column definition (verify lock duration on production row counts)."
                 : $"Migration alters existing column '{op.ColumnName}' (verify lock duration on production row counts).";
-            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail);
+            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail, op.TableName);
             if (finding is not null) yield return finding;
         }
     }
@@ -357,7 +360,7 @@ internal sealed class ForeignKeyWithoutIndexRule : AstMigrationRule
                 ? "Foreign key constraint has no matching index in this migration."
                 : $"Foreign key on column '{colLabel}' has no matching index in this migration.";
 
-            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail);
+            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail, op.TableName);
             if (finding is not null) yield return finding;
         }
     }
@@ -379,7 +382,7 @@ internal sealed class RenameBreakingZeroDowntimeRule : AstMigrationRule
             var detail = string.IsNullOrEmpty(op.Target)
                 ? $"In-place rename ({op.Kind}) detected; verify zero-downtime compatibility."
                 : $"In-place {op.Kind} on '{op.Target}' detected; verify zero-downtime compatibility.";
-            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail);
+            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail, op.Target);
             if (finding is not null) yield return finding;
         }
     }
@@ -411,7 +414,8 @@ internal sealed class PostgresIndexWithoutConcurrentlyRule : AstMigrationRule
 
             var finding = RuleCatalog.CreateFindingIfNotSuppressed(
                 Metadata, filePath, content, op.LineNumber,
-                "CREATE INDEX statement omits CONCURRENTLY, blocking concurrent writes on PostgreSQL tables.");
+                "CREATE INDEX statement omits CONCURRENTLY, blocking concurrent writes on PostgreSQL tables.",
+                op.TableName);
             if (finding is not null) yield return finding;
         }
     }
@@ -436,7 +440,7 @@ internal sealed class UnboundedUpdateOrDeleteRule : AstMigrationRule
             var detail = string.IsNullOrEmpty(op.TableName)
                 ? $"Migration contains an unbounded {op.Verb} statement with no WHERE clause."
                 : $"Migration contains an unbounded {op.Verb} on '{op.TableName}' with no WHERE clause.";
-            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail);
+            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail, op.TableName);
             if (finding is not null) yield return finding;
         }
     }
@@ -465,7 +469,8 @@ internal sealed class AddConstraintWithoutNoCheckRule : AstMigrationRule
 
             var finding = RuleCatalog.CreateFindingIfNotSuppressed(
                 Metadata, filePath, content, op.LineNumber,
-                "ALTER TABLE ADD CONSTRAINT validates existing rows under a Sch-M lock (missing WITH NOCHECK).");
+                "ALTER TABLE ADD CONSTRAINT validates existing rows under a Sch-M lock (missing WITH NOCHECK).",
+                op.TableName);
             if (finding is not null) yield return finding;
         }
     }
@@ -574,7 +579,7 @@ internal sealed class DropIndexLockHazardRule : AstMigrationRule
             var detail = string.IsNullOrEmpty(op.IndexName)
                 ? "Migration drops an index without ONLINE = ON / CONCURRENTLY."
                 : $"Migration drops index '{op.IndexName}' without ONLINE = ON / CONCURRENTLY.";
-            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail);
+            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail, op.TableName);
             if (finding is not null) yield return finding;
         }
     }
@@ -599,7 +604,7 @@ internal sealed class UnbatchedDataMigrationRule : AstMigrationRule
             var detail = string.IsNullOrEmpty(op.TableName)
                 ? $"Filtered {op.Verb} inside migration has no TOP/batch limit; verify row count to avoid lock escalation."
                 : $"Filtered {op.Verb} on '{op.TableName}' has no TOP/batch limit; verify row count to avoid lock escalation.";
-            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail);
+            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail, op.TableName);
             if (finding is not null) yield return finding;
         }
     }
@@ -624,7 +629,7 @@ internal sealed class UnboundedMaxVarcharRule : AstMigrationRule
             var detail = string.IsNullOrEmpty(op.ColumnName)
                 ? "Migration adds an unbounded NVARCHAR(MAX)/VARCHAR(MAX) column."
                 : $"Column '{op.ColumnName}' uses unbounded NVARCHAR(MAX)/VARCHAR(MAX).";
-            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail);
+            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail, op.TableName);
             if (finding is not null) yield return finding;
         }
     }
@@ -719,7 +724,7 @@ internal sealed class MissingPrimaryKeyRule : AstMigrationRule
             var detail = string.IsNullOrEmpty(op.TableName)
                 ? "CREATE TABLE defines no PRIMARY KEY constraint."
                 : $"Table '{op.TableName}' is created without a PRIMARY KEY constraint.";
-            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail);
+            var finding = RuleCatalog.CreateFindingIfNotSuppressed(Metadata, filePath, content, op.LineNumber, detail, op.TableName);
             if (finding is not null) yield return finding;
         }
     }

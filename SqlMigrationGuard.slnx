@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/SqlMigrationGuard.Analyzers/SqlMigrationGuard.Analyzers.csproj" />
     <Project Path="src/SqlMigrationGuard.Cli/SqlMigrationGuard.Cli.csproj" />
     <Project Path="src/SqlMigrationGuard.Core/SqlMigrationGuard.Core.csproj" />
   </Folder>

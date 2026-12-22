@@ -7,7 +7,7 @@ public sealed record DropIndexOp(string? IndexName, string? TableName, bool IsOn
 public sealed record TruncateTableOp(string TableName, int LineNumber, bool FromEmbeddedSql = false);
 public sealed record AddColumnOp(string TableName, string ColumnName, bool IsNotNull, bool HasDefaultOrIdentity, bool IsUnboundedMax, int LineNumber, bool FromEmbeddedSql = false);
 public sealed record AlterColumnOp(string? TableName, string? ColumnName, int LineNumber, bool FromEmbeddedSql = false);
-public sealed record CreateIndexOp(string? IndexName, string? TableName, IReadOnlyList<string> Columns, bool HasOnlineOn, bool HasConcurrently, bool IsClusteredOrNonClusteredExplicit, int LineNumber, bool FromEmbeddedSql = false);
+public sealed record CreateIndexOp(string? IndexName, string? TableName, IReadOnlyList<string> Columns, bool HasOnlineOn, bool HasConcurrently, bool IsTSqlSyntax, int LineNumber, bool FromEmbeddedSql = false, bool IsPostgreSqlSyntax = false, bool ReplacesExisting = false);
 public sealed record AddForeignKeyOp(string? TableName, IReadOnlyList<string> Columns, int LineNumber, bool FromEmbeddedSql = false);
 public sealed record RenameOp(string Kind, string? Target, int LineNumber, bool FromEmbeddedSql = false);
 public sealed record AddConstraintOp(string? TableName, bool IsWithNoCheck, bool IsPrimaryKeyOrDefault, int LineNumber, bool FromEmbeddedSql = false);
@@ -73,6 +73,18 @@ public sealed class ParsedMigration
         IndexedColumns.Add(col);
         if (!string.IsNullOrEmpty(tbl))
             IndexedColumns.Add($"{tbl}.{col}");
+    }
+
+    /// <summary>
+    /// Records the index behind a primary key or unique constraint. Only the leading column can be searched
+    /// on its own, and names like "Id" repeat in every table, so the column is never recorded without its table.
+    /// </summary>
+    public void RecordKey(string? tableName, IEnumerable<string?> columns)
+    {
+        var tbl = NormalizeIdentifier(tableName);
+        var leading = NormalizeIdentifier(columns.FirstOrDefault());
+        if (!string.IsNullOrEmpty(tbl) && !string.IsNullOrEmpty(leading))
+            IndexedColumns.Add($"{tbl}.{leading}");
     }
 
     public bool IsColumnIndexed(string? tableName, string? columnName)

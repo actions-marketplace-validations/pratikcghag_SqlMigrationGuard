@@ -17,7 +17,9 @@ public static class TSqlAstAnalyzer
         using var reader = new StringReader(sql);
         var fragment = parser.Parse(reader, out var errors);
 
-        fragment?.Accept(new MigrationScriptDomVisitor(parsed));
+        var calls = new ProcedureCallCollector();
+        fragment?.Accept(calls);
+        fragment?.Accept(new MigrationScriptDomVisitor(parsed, calls.Names));
 
         if (errors.Count > 0)
             SqlStatementScanner.Supplement(parsed, sql, temporaryTables);
@@ -32,8 +34,61 @@ public static class TSqlAstAnalyzer
         return parsed;
     }
 
-    private sealed class MigrationScriptDomVisitor(ParsedMigration target) : TSqlFragmentVisitor
+    private sealed class ProcedureCallCollector : TSqlFragmentVisitor
     {
+        public HashSet<string> Names { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        // A call inside another definition does not run anything either.
+        public override void ExplicitVisit(CreateProcedureStatement node) { }
+        public override void ExplicitVisit(AlterProcedureStatement node) { }
+        public override void ExplicitVisit(CreateOrAlterProcedureStatement node) { }
+        public override void ExplicitVisit(CreateFunctionStatement node) { }
+        public override void ExplicitVisit(AlterFunctionStatement node) { }
+        public override void ExplicitVisit(CreateOrAlterFunctionStatement node) { }
+        public override void ExplicitVisit(CreateTriggerStatement node) { }
+        public override void ExplicitVisit(AlterTriggerStatement node) { }
+        public override void ExplicitVisit(CreateOrAlterTriggerStatement node) { }
+
+        public override void Visit(ExecutableProcedureReference node)
+        {
+            if (node.ProcedureReference?.ProcedureReference?.Name?.BaseIdentifier?.Value is { } name)
+                Names.Add(name);
+        }
+    }
+
+    private sealed class MigrationScriptDomVisitor(ParsedMigration target, ISet<string> calledProcedures) : TSqlFragmentVisitor
+    {
+        public override void ExplicitVisit(CreateProcedureStatement node) => ReadProcedure(node);
+        public override void ExplicitVisit(AlterProcedureStatement node) => ReadProcedure(node);
+        public override void ExplicitVisit(CreateOrAlterProcedureStatement node) => ReadProcedure(node);
+        public override void ExplicitVisit(CreateFunctionStatement node) => ReadRoutineBody(node);
+        public override void ExplicitVisit(AlterFunctionStatement node) => ReadRoutineBody(node);
+        public override void ExplicitVisit(CreateOrAlterFunctionStatement node) => ReadRoutineBody(node);
+        public override void ExplicitVisit(CreateTriggerStatement node) => ReadRoutineBody(node);
+        public override void ExplicitVisit(AlterTriggerStatement node) => ReadRoutineBody(node);
+        public override void ExplicitVisit(CreateOrAlterTriggerStatement node) => ReadRoutineBody(node);
+
+        // A script that defines a procedure and then calls it does run the body.
+        private void ReadProcedure(ProcedureStatementBody node)
+        {
+            if (node.ProcedureReference?.Name?.BaseIdentifier?.Value is { } name && calledProcedures.Contains(name))
+                node.AcceptChildren(this);
+            else
+                ReadRoutineBody(node);
+        }
+
+        // Defining a procedure, function or trigger does not run it, so an UPDATE inside one touches no rows
+        // during the migration. SELECT * still matters there, because the definition is what breaks later.
+        private void ReadRoutineBody(TSqlFragment routine)
+        {
+            var body = new ParsedMigration();
+            routine.AcceptChildren(new MigrationScriptDomVisitor(body, calledProcedures));
+            target.SelectStars.AddRange(body.SelectStars);
+        }
+
+        private static IEnumerable<string?> KeyColumns(UniqueConstraintDefinition key) =>
+            key.Columns.Select(c => c.Column?.MultiPartIdentifier?.Identifiers?.LastOrDefault()?.Value);
+
         public override void Visit(CreateTableStatement node)
         {
             var tableName = node.SchemaObjectName?.BaseIdentifier?.Value;
@@ -43,14 +98,20 @@ public static class TSqlAstAnalyzer
             var hasPk = false;
             if (node.Definition?.TableConstraints is not null)
             {
-                hasPk = node.Definition.TableConstraints.OfType<UniqueConstraintDefinition>().Any(c => c.IsPrimaryKey);
+                var keys = node.Definition.TableConstraints.OfType<UniqueConstraintDefinition>().ToList();
+                hasPk = keys.Any(c => c.IsPrimaryKey);
+                foreach (var key in keys)
+                    target.RecordKey(tableName, KeyColumns(key));
             }
 
             if (node.Definition?.ColumnDefinitions is not null)
             {
                 foreach (var col in node.Definition.ColumnDefinitions)
                 {
-                    if (col.Constraints.OfType<UniqueConstraintDefinition>().Any(c => c.IsPrimaryKey))
+                    var columnKeys = col.Constraints.OfType<UniqueConstraintDefinition>().ToList();
+                    if (columnKeys.Count > 0)
+                        target.RecordKey(tableName, [col.ColumnIdentifier?.Value]);
+                    if (columnKeys.Any(c => c.IsPrimaryKey))
                         hasPk = true;
 
                     if (IsUnboundedMaxType(col.DataType))
@@ -135,6 +196,9 @@ public static class TSqlAstAnalyzer
                     var isPkOrDefault = constraint is UniqueConstraintDefinition { IsPrimaryKey: true } or DefaultConstraintDefinition;
                     target.AddConstraints.Add(new AddConstraintOp(tableName, isWithNoCheck, isPkOrDefault, constraint.StartLine));
 
+                    if (constraint is UniqueConstraintDefinition key)
+                        target.RecordKey(tableName, KeyColumns(key));
+
                     if (constraint is ForeignKeyConstraintDefinition fk)
                     {
                         var cols = fk.Columns.Select(c => c.Value).ToList();
@@ -170,7 +234,9 @@ public static class TSqlAstAnalyzer
                 target.RecordIndexedColumn(tableName, col);
 
             var hasOnline = node.IndexOptions.OfType<OnlineIndexOption>().Any(o => o.OptionState == OptionState.On);
-            var isClusteredExplicit = node.Clustered.HasValue;
+            var isTSqlSyntax = node.Clustered.HasValue
+                || node.Name?.QuoteType == QuoteType.SquareBracket
+                || node.OnName?.BaseIdentifier?.QuoteType == QuoteType.SquareBracket;
 
             target.CreateIndexes.Add(new CreateIndexOp(
                 node.Name?.Value,
@@ -178,8 +244,9 @@ public static class TSqlAstAnalyzer
                 cols,
                 HasOnlineOn: hasOnline,
                 HasConcurrently: false,
-                IsClusteredOrNonClusteredExplicit: isClusteredExplicit,
-                node.StartLine));
+                IsTSqlSyntax: isTSqlSyntax,
+                node.StartLine,
+                ReplacesExisting: node.IndexOptions.OfType<IndexStateOption>().Any(o => o.OptionKind == IndexOptionKind.DropExisting && o.OptionState == OptionState.On)));
 
             base.Visit(node);
         }

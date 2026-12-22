@@ -17,11 +17,87 @@ internal static class SqlStatementScanner
     public static void Supplement(ParsedMigration parsed, string sql, ISet<string> temporaryTables)
     {
         var found = new ParsedMigration();
-        foreach (var statement in SplitStatements(SqlTokenizer.Tokenize(sql)))
+        foreach (var statement in SplitStatements(RemoveRoutineBodies(SqlTokenizer.Tokenize(sql))))
             Classify(new Cursor(statement), found, temporaryTables);
 
         parsed.MergeMissingFrom(found);
     }
+
+    // Defining a procedure, function or trigger does not run the statements inside it, unless the same
+    // script goes on to call it.
+    private static List<SqlToken> RemoveRoutineBodies(List<SqlToken> tokens)
+    {
+        var routines = new List<(int Start, int End, string? Name)>();
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            if (!StartsRoutine(tokens, i, out var nameIndex)) continue;
+            var end = FindRoutineEnd(tokens, i);
+            routines.Add((i, end, ReadNameAt(tokens, nameIndex)));
+            i = end;
+        }
+        if (routines.Count == 0) return tokens;
+
+        var called = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            // MySQL scripts have no batch separator, so a CALL can look like part of the body before it.
+            var isCall = tokens[i].IsWord("CALL")
+                || ((tokens[i].IsWord("EXEC") || tokens[i].IsWord("EXECUTE")) && !routines.Any(r => i >= r.Start && i <= r.End));
+            if (isCall && ReadNameAt(tokens, i + 1) is { } name) called.Add(name);
+        }
+
+        var kept = new List<SqlToken>();
+        var position = 0;
+        foreach (var (start, end, name) in routines)
+        {
+            kept.AddRange(tokens.GetRange(position, start - position));
+            position = Math.Min(end + 1, tokens.Count);
+            if (name is null || !called.Contains(name)) continue;
+
+            var body = tokens.FindIndex(start, position - start, t => t.IsWord("BEGIN") || t.IsWord("AS"));
+            if (body < 0) continue;
+            if (body + 1 < position && tokens[body].IsWord("AS") && tokens[body + 1].IsWord("BEGIN")) body++;
+            kept.Add(new SqlToken(SqlTokenKind.Symbol, ";", tokens[body].Line, 0, false));
+            kept.AddRange(tokens.GetRange(body + 1, position - body - 1));
+        }
+        kept.AddRange(tokens.GetRange(position, tokens.Count - position));
+        return kept;
+    }
+
+    // PostgreSQL keeps the body in one quoted string, so the definition ends at the next semicolon.
+    // T-SQL bodies contain semicolons of their own and run to the end of the batch.
+    private static int FindRoutineEnd(List<SqlToken> tokens, int start)
+    {
+        var end = tokens.FindIndex(start, t => t.IsSymbol(';'));
+        if (end < 0) end = tokens.Count - 1;
+        var definition = new Cursor(tokens.GetRange(start, end - start + 1));
+        if (definition.Contains("LANGUAGE") || definition.Contains("EXECUTE", "FUNCTION") || definition.Contains("EXECUTE", "PROCEDURE"))
+            return end;
+
+        for (var i = start; i < tokens.Count; i++)
+        {
+            if (IsBatchSeparator(tokens, i)) return i;
+        }
+        return tokens.Count - 1;
+    }
+
+    private static string? ReadNameAt(List<SqlToken> tokens, int index) =>
+        index < tokens.Count ? new Cursor(tokens.GetRange(index, Math.Min(5, tokens.Count - index))).ReadName() : null;
+
+    private static bool StartsRoutine(List<SqlToken> tokens, int index, out int nameIndex)
+    {
+        nameIndex = -1;
+        if (!tokens[index].IsWord("CREATE") && !tokens[index].IsWord("ALTER")) return false;
+        var next = index + 1;
+        if (next + 1 < tokens.Count && tokens[next].IsWord("OR") && (tokens[next + 1].IsWord("REPLACE") || tokens[next + 1].IsWord("ALTER"))) next += 2;
+        if (next < tokens.Count && tokens[next].IsWord("CONSTRAINT")) next++;
+        nameIndex = next + 1;
+        return next < tokens.Count
+            && (tokens[next].IsWord("PROCEDURE") || tokens[next].IsWord("PROC") || tokens[next].IsWord("FUNCTION") || tokens[next].IsWord("TRIGGER"));
+    }
+
+    private static bool IsBatchSeparator(List<SqlToken> tokens, int index) =>
+        tokens[index].StartsLine && tokens[index].IsWord("GO") && (index + 1 == tokens.Count || tokens[index + 1].StartsLine);
 
     private static IEnumerable<List<SqlToken>> SplitStatements(List<SqlToken> tokens)
     {
@@ -30,7 +106,7 @@ internal static class SqlStatementScanner
         {
             var token = tokens[i];
             var next = i + 1 < tokens.Count ? tokens[i + 1] : null;
-            var isGo = token.StartsLine && token.IsWord("GO") && (next is null || next.StartsLine);
+            var isGo = IsBatchSeparator(tokens, i);
 
             if (token.IsSymbol(';') || isGo || StartsUnterminatedStatement(token, next))
             {
@@ -91,21 +167,26 @@ internal static class SqlStatementScanner
             found.CreateTables.Add(new CreateTableOp(table, hasPrimaryKey, line));
             found.RecordCreatedTable(table, line);
             found.RecordDdl(line);
+            found.RecordKey(table, cursor.ReadColumnListAfter("PRIMARY", "KEY"));
         }
         else if (cursor.Accept("INDEX"))
         {
             var concurrently = cursor.Accept("CONCURRENTLY");
-            cursor.Accept("IF", "NOT", "EXISTS");
+            var isPostgreSqlSyntax = cursor.Accept("IF", "NOT", "EXISTS") || concurrently;
             var index = cursor.Peek("ON") ? null : cursor.ReadName();
             cursor.Accept("ON");
             cursor.Accept("ONLY");
             var table = cursor.ReadName();
-            if (cursor.Accept("USING")) cursor.ReadName();
+            if (cursor.Accept("USING"))
+            {
+                isPostgreSqlSyntax = true;
+                cursor.ReadName();
+            }
             var columns = cursor.ReadColumnList();
             foreach (var column in columns) found.RecordIndexedColumn(table, column);
 
             var online = cursor.Contains("ONLINE", "=", "ON");
-            found.CreateIndexes.Add(new CreateIndexOp(index, table, columns, online, concurrently, isClusteredExplicit, line));
+            found.CreateIndexes.Add(new CreateIndexOp(index, table, columns, online, concurrently, isClusteredExplicit, line, IsPostgreSqlSyntax: isPostgreSqlSyntax));
             found.RecordDdl(line);
         }
         else if (cursor.Accept("VIEW"))
@@ -186,6 +267,8 @@ internal static class SqlStatementScanner
             var isPrimaryKeyOrDefault = action.Peek("PRIMARY") || action.Peek("DEFAULT");
             var skipsValidation = withNoCheck || action.Contains("NOT", "VALID");
             found.AddConstraints.Add(new AddConstraintOp(table, skipsValidation, isPrimaryKeyOrDefault, line));
+            if (action.Peek("PRIMARY") || action.Peek("UNIQUE"))
+                found.RecordKey(table, action.ReadColumnListAfter(action.Peek("PRIMARY") ? ["PRIMARY", "KEY"] : ["UNIQUE"]));
             if (action.Accept("FOREIGN", "KEY"))
                 found.AddForeignKeys.Add(new AddForeignKeyOp(table, action.ReadColumnList(), line));
             return;
@@ -334,6 +417,16 @@ internal static class SqlStatementScanner
                 expectName = tokens[i].IsSymbol(',');
             }
             return columns;
+        }
+
+        /// <summary>Reads the column list that follows the given words, without moving the cursor.</summary>
+        public List<string> ReadColumnListAfter(params string[] words)
+        {
+            for (var i = _position; i <= tokens.Count - words.Length; i++)
+            {
+                if (MatchesAt(i, words)) return new Cursor(tokens) { _position = i + words.Length }.ReadColumnList();
+            }
+            return new List<string>();
         }
 
         public IEnumerable<Cursor> SplitByComma()

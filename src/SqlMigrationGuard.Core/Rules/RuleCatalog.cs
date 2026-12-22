@@ -236,7 +236,7 @@ internal sealed class OfflineIndexCreationRule : AstMigrationRule
             if (kind == MigrationFileKind.EfCoreMigration && !op.FromEmbeddedSql)
                 continue;
 
-            if (op.HasOnlineOn || op.HasConcurrently)
+            if (op.HasOnlineOn || op.HasConcurrently || op.IsPostgreSqlSyntax)
                 continue;
 
             if (parsed.WasTableCreatedEarlier(op.TableName, op.LineNumber))
@@ -344,7 +344,7 @@ internal sealed class PostgresIndexWithoutConcurrentlyRule : AstMigrationRule
             if (kind == MigrationFileKind.EfCoreMigration && !op.FromEmbeddedSql)
                 continue;
 
-            if (op.HasConcurrently || op.HasOnlineOn || op.IsClusteredOrNonClusteredExplicit)
+            if (op.HasConcurrently || op.HasOnlineOn || op.IsTSqlSyntax)
                 continue;
 
             if (parsed.WasTableCreatedEarlier(op.TableName, op.LineNumber))
@@ -605,14 +605,21 @@ internal sealed class DuplicateIndexRule : AstMigrationRule
 
     public override IEnumerable<MigrationFinding> Evaluate(string filePath, string content, MigrationFileKind kind, ParsedMigration parsed)
     {
-        var seenInCurrentFile = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var seenInCurrentFile = new Dictionary<string, CreateIndexOp>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var op in parsed.CreateIndexes)
         {
             var sig = SchemaTimeline.BuildIndexSignature(op.TableName, op.Columns);
-            if (string.IsNullOrEmpty(sig)) continue;
+            if (string.IsNullOrEmpty(sig) || op.ReplacesExisting) continue;
 
-            var priorSource = parsed.PriorTimeline?.FindDuplicateIndexSource(op.TableName, op.Columns);
+            // An index that takes over the name of the old one, or arrives as the old one is dropped, replaces it.
+            // A table created here cannot have indexes from earlier migrations.
+            var replacesPrior = parsed.WasTableCreatedEarlier(op.TableName, op.LineNumber)
+                || IsPriorIndex(op.TableName, op.IndexName)
+                || parsed.DropIndexes.Any(d => IsPriorIndex(d.TableName, d.IndexName));
+            bool IsPriorIndex(string? table, string? index) =>
+                string.Equals(parsed.PriorTimeline?.FindIndexSignature(table, index), sig, StringComparison.OrdinalIgnoreCase);
+            var priorSource = replacesPrior ? null : parsed.PriorTimeline?.FindDuplicateIndexSource(op.TableName, op.Columns);
             if (priorSource is not null)
             {
                 var finding = RuleCatalog.CreateFindingIfNotSuppressed(
@@ -622,16 +629,18 @@ internal sealed class DuplicateIndexRule : AstMigrationRule
                 continue;
             }
 
-            if (seenInCurrentFile.TryGetValue(sig, out var firstLine))
+            if (seenInCurrentFile.TryGetValue(sig, out var first)
+                && !parsed.DropIndexes.Any(d => d.LineNumber >= first.LineNumber && d.LineNumber <= op.LineNumber
+                    && string.Equals(ParsedMigration.NormalizeIdentifier(d.IndexName), ParsedMigration.NormalizeIdentifier(first.IndexName), StringComparison.OrdinalIgnoreCase)))
             {
                 var finding = RuleCatalog.CreateFindingIfNotSuppressed(
                     Metadata, filePath, content, op.LineNumber,
-                    $"Index on {sig} duplicates an index already defined earlier in this migration (line {firstLine}).");
+                    $"Index on {sig} duplicates an index already defined earlier in this migration (line {first.LineNumber}).");
                 if (finding is not null) yield return finding;
                 continue;
             }
 
-            seenInCurrentFile[sig] = op.LineNumber;
+            seenInCurrentFile[sig] = op;
         }
     }
 }

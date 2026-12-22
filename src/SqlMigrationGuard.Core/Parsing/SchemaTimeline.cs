@@ -29,6 +29,14 @@ public sealed class SchemaTimeline
         return IndexSignatures.TryGetValue(sig, out var existing) ? existing : null;
     }
 
+    public string? FindIndexSignature(string? tableName, string? indexName)
+    {
+        var name = ParsedMigration.NormalizeIdentifier(indexName);
+        if (string.IsNullOrEmpty(name)) return null;
+        var tbl = ParsedMigration.NormalizeIdentifier(tableName);
+        return IndexNameToSignature.TryGetValue(string.IsNullOrEmpty(tbl) ? name : $"{tbl}.{name}", out var sig) ? sig : null;
+    }
+
     public void RecordMigration(string filePath, ParsedMigration parsed)
     {
         foreach (var tbl in parsed.CreatedTables)

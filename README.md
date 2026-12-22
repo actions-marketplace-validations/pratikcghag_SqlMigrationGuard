@@ -41,6 +41,18 @@ protected override void Up(MigrationBuilder migrationBuilder)
 
 ---
 
+## Checked on Real Projects
+
+Version 4.0.1 was run over 3,008 migration files from 18 open-source .NET projects, including Bitwarden, Jellyfin, ABP and eShop. The first run raised 7,519 warnings, and more than half were false alarms: it compared migrations for different databases with each other, and it treated SQL inside stored procedures as if the migration ran it. Those are fixed, and the same files now raise 3,075.
+
+80 of the remaining warnings were then picked at random and read next to the code. All 80 describe something the migration really does. At least 4 are column changes that are quick in practice, which the tool cannot yet tell apart from slow ones.
+
+One of the findings is a foreign key without an index in BTCPay Server's setup script. The project later [added that index](https://github.com/btcpayserver/btcpayserver/commit/bfddac82591a127ce486e1eb569df6433b795c7f) because deleting a webhook could time out.
+
+A warning is a prompt to check, not proof of a bug. The [method, projects and commits](https://github.com/pratikcghag/SqlMigrationGuard/blob/main/docs/real-projects.md) are listed so you can repeat it.
+
+---
+
 ## Pick Your Setup (30 Seconds)
 
 ### 1. In Your IDE & `dotnet build` (Roslyn Analyzer + Lightbulb CodeFix)
@@ -181,7 +193,7 @@ Interactive filter & full remediation guides: **[pratikcghag.github.io/SqlMigrat
 | `SMG016` | **Warning** | All | Unbatched `UPDATE` / `DELETE` backfill without `TOP` / batch limit |
 | `SMG017` | **Info** | All | Unbounded `NVARCHAR(MAX)` / `VARCHAR(MAX)` column added |
 | `SMG018` | **Warning** | All | `SELECT *` inside `CREATE VIEW` or `INSERT ... SELECT` |
-| `SMG019` | **Warning** | All | Duplicate / redundant index on same table and columns across migrations |
+| `SMG019` | **Warning** | All | Duplicate / redundant index on same table and columns, across the migrations in a folder |
 | `SMG020` | **Warning** | All | `CREATE TABLE` missing `PRIMARY KEY` (SQL Server heap / PostgreSQL replication hazard) |
 
 ---

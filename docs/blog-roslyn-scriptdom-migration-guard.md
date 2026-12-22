@@ -26,7 +26,7 @@ Version 1 started with regex patterns, and it immediately ran into the three cla
 
 ## The Architecture: Roslyn + Microsoft ScriptDom + Stateful Timeline
 
-In v2/v3, I rebuilt the core engine on two official Microsoft parsers:
+In v4.0, the core engine combines two official Microsoft parsers with a native Roslyn IDE Analyzer (`SqlMigrationGuard.Analyzers`):
 
 ### 1. Roslyn (`Microsoft.CodeAnalysis.CSharp`) for EF Core `.cs` Migrations
 Instead of scanning raw C# text, `RoslynEfCoreAnalyzer` parses the syntax tree, locates `protected override void Up(MigrationBuilder ...)` (automatically ignoring `Down()` rollbacks and `.Designer.cs` snapshots), and walks every `InvocationExpressionSyntax`:
@@ -42,37 +42,45 @@ When scanning a `Migrations/` folder, `MigrationAnalyzer` sorts files chronologi
 - If `001_create_orders.sql` creates `IX_Orders_CustomerId`, then `002_add_fk.sql` won't false-positive on `SMG007` (unindexed foreign key).
 - If `005_add_idx.sql` creates a duplicate index on `Orders(CustomerId)`, `SMG019` flags it and points straight to `001_create_orders.sql`.
 
-## Zero-Downtime Expand-Contract Planning & MCP Integration
+## Zero-Downtime Expand-Contract Planning, IDE Analyzer & MCP Integration
 
 Flagging an error is half the job — showing the safe rewrite is what actually helps teams ship faster.
 
-`sqlguard plan ./Migrations` outputs 3-phase **Expand -> Backfill -> Contract** remediation plans for every finding. Even better, `sqlguard mcp` exposes 6 read-only tools over JSON-RPC 2.0 stdio (`scan_migration_path`, `scan_git_diff`, `analyze_migration_snippet`, `plan_safe_migration`, `explain_rule`, `list_safety_rules`) so Claude Code or Cursor can lint a generated migration and rewrite it safely *before* you commit.
+- **In your IDE & `dotnet build` (`SqlMigrationGuard.Analyzers`):** Install `dotnet add package SqlMigrationGuard.Analyzers` to get real-time squiggles on `MigrationBuilder` calls in Visual Studio, Rider, and VS Code, plus a `Ctrl+.` CodeFix to annotate reviewed exceptions.
+- **Brownfield repos (`sqlguard baseline`):** On a 5-year-old ERP with 300+ legacy migrations, run `sqlguard baseline ./Migrations` to fingerprint existing history into `.sqlguard.baseline.json` so Day-1 CI goes green while every new migration is strictly gated.
+- **Engine & Table Governance (`.sqlguard.json`):** Set `engineEdition` (`azure-sql`, `sqlserver-standard`, `postgresql-16`) so Standard Edition never gets told to use unsupported `ONLINE = ON`, and set `protectedTables: ["Orders", "Users"]` to escalate warnings on hot tables into blocking errors.
+- **AI Agents (`sqlguard mcp`):** Exposes 7 local JSON-RPC 2.0 stdio tools (registered on the Official MCP Registry as `io.github.pratikcghag/sqlmigrationguard`) so Claude Code, Cursor, or Copilot can lint and rewrite a generated migration *before* you commit.
 
-## Try It in 30 Seconds
+## Try It Live or in 30 Seconds
+
+Test it right in your browser (zero install) with the interactive playground: **[pratikcghag.github.io/SqlMigrationGuard](https://pratikcghag.github.io/SqlMigrationGuard/#playground)**
 
 ```bash
+# 1. Real-time IDE squiggles in Visual Studio / Rider / VS Code:
+dotnet add package SqlMigrationGuard.Analyzers
+
+# 2. Global CLI + 10-second legacy baseline:
 dotnet tool install -g SqlMigrationGuard
-
-# Scaffold .sqlguard.json + GitHub Actions SARIF workflow:
-sqlguard init --dialect sqlserver --github-action
-
-# Scan only migrations changed in your PR:
-sqlguard scan . --diff-base origin/main --format html -o report.html
+sqlguard baseline ./Migrations
+sqlguard scan . --diff-base origin/main
+sqlguard plan ./Migrations
 ```
 
-Or drop the reusable GitHub Action into any `.NET` repo:
+Or drop the sticky PR-comment GitHub Action into any `.NET` repo:
 
 ```yaml
-- uses: pratikcghag/SqlMigrationGuard@v3
+- uses: pratikcghag/SqlMigrationGuard@v4
   with:
-    path: ./src
-    diff-base: origin/main
-    comment-on-pr: true
-    upload-sarif: true
+    path: .
+    diff-base: origin/${{ github.base_ref }}
+    engine-edition: azure-sql
+    comment-on-pr: 'true'
+    upload-sarif: 'true'
 ```
 
 - **GitHub:** https://github.com/pratikcghag/SqlMigrationGuard
-- **NuGet (.NET 8 / 9 / 10):** https://www.nuget.org/packages/SqlMigrationGuard
-- **20-Rule Docs:** https://pratikcghag.github.io/SqlMigrationGuard/
+- **NuGet CLI (.NET 8 / 9 / 10+):** https://www.nuget.org/packages/SqlMigrationGuard
+- **NuGet Roslyn Analyzer:** https://www.nuget.org/packages/SqlMigrationGuard.Analyzers
+- **Interactive Playground & 20-Rule Docs:** https://pratikcghag.github.io/SqlMigrationGuard/
 
 What migration footgun has bitten your team the hardest in production? Drop it in the comments — happy to add it as `SMG021`!

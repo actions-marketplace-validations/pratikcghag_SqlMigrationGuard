@@ -98,6 +98,7 @@ public sealed class EfCoreMigrationDiagnosticAnalyzer : DiagnosticAnalyzer
         var createdTables = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var indexedColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var indexSignatures = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var database = EfCoreColumnChange.DetectDatabase(method.SyntaxTree.GetRoot(context.CancellationToken));
         var pendingFks = new List<(InvocationExpressionSyntax Node, string? Table, List<string> Columns, int Line)>();
 
         // A primary key or unique constraint has an index of its own, searchable by its leading column.
@@ -237,7 +238,7 @@ public sealed class EfCoreMigrationDiagnosticAnalyzer : DiagnosticAnalyzer
                         && createdTables.TryGetValue(tbl, out var createdLine)
                         && createdLine <= line;
 
-                    if (!isNewTable)
+                    if (!isNewTable && !EfCoreColumnChange.IsMetadataOnly(invocation, database))
                     {
                         ReportIfNotSuppressed(context, SMG006, invocation, lines, line,
                             string.IsNullOrEmpty(col)

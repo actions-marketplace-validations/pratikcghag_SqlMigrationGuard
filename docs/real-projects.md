@@ -1,14 +1,14 @@
 # Checked on real projects
 
-SqlMigrationGuard 4.0.1 was run on 22 December 2026 over the migrations of 18 open-source .NET projects: 3,008 files, made up of 2,379 EF Core migrations and 629 SQL scripts.
+SqlMigrationGuard 4.1.0 was run on 22 December 2026 over the migrations of 18 open-source .NET projects: 3,008 files, made up of 2,379 EF Core migrations and 629 SQL scripts.
 
 ## Result
 
 | | Before the fixes | After |
 |---|---|---|
-| All warnings | 7,519 | 3,075 |
+| All warnings | 7,519 | 3,024 |
 | Duplicate index (`SMG019`) | 3,289 | 1 |
-| Unbatched update (`SMG016`) | 1,497 | 535 |
+| Unbatched update (`SMG016`) | 1,497 | 530 |
 | Foreign key without index (`SMG007`) | 93 | 14 |
 
 What was wrong:
@@ -17,12 +17,16 @@ What was wrong:
 - An `UPDATE` or `DELETE` inside a stored procedure, function or trigger was reported, although creating a procedure does not run it. It is now reported only if the same script calls the procedure.
 - Primary keys were not counted as indexes, and arguments passed by position were not read.
 - Dropping an index to replace it was reported as a duplicate.
+- Renaming an index was reported as breaking running apps, and `IN (SELECT * ...)` was read as `INSERT ... SELECT *`.
+- EF Core column changes that only touch metadata were reported. On SQL Server that means keeping the type and nullability, for example a new default. On PostgreSQL it also covers allowing `NULL` and widening text.
 
 Each of these has a test in `RealProjectFalseAlarmTests.cs`.
 
 ## How accurate are the remaining warnings?
 
-80 of the 3,075 were picked at random and read next to the code. All 80 describe something the migration really does. At least 4 are column changes that usually finish quickly, such as allowing `NULL` or widening a column. `SMG006` reports every column change and does not yet separate these.
+80 of the 3,024 were picked at random and read next to the code. 79 were right. The other was a PostgreSQL warning on a SQL Server template script. Choosing the database with `--dialect` avoids that kind.
+
+This was the last of three samples. The earlier ones found the index rename, `IN (SELECT * ...)` and column change cases listed above.
 
 80 is a small sample, so expect some false alarms. Please [report them](https://github.com/pratikcghag/SqlMigrationGuard/issues).
 

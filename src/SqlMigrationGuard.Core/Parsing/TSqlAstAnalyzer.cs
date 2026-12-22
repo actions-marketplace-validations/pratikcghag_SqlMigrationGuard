@@ -58,6 +58,8 @@ public static class TSqlAstAnalyzer
 
     private sealed class MigrationScriptDomVisitor(ParsedMigration target, ISet<string> calledProcedures) : TSqlFragmentVisitor
     {
+        private int _loopDepth;
+
         public override void ExplicitVisit(CreateProcedureStatement node) => ReadProcedure(node);
         public override void ExplicitVisit(AlterProcedureStatement node) => ReadProcedure(node);
         public override void ExplicitVisit(CreateOrAlterProcedureStatement node) => ReadProcedure(node);
@@ -276,7 +278,7 @@ public static class TSqlAstAnalyzer
             var hasWhere = spec?.WhereClause is not null;
             var hasTop = spec?.TopRowFilter is not null;
             var tableName = (spec?.Target as NamedTableReference)?.SchemaObject?.BaseIdentifier?.Value;
-            target.Mutations.Add(new MutationOp("UPDATE", tableName, hasWhere, hasTop, node.StartLine));
+            target.Mutations.Add(new MutationOp("UPDATE", tableName, hasWhere, hasTop || _loopDepth > 0, node.StartLine));
             base.Visit(node);
         }
 
@@ -287,7 +289,7 @@ public static class TSqlAstAnalyzer
             var hasWhere = spec?.WhereClause is not null;
             var hasTop = spec?.TopRowFilter is not null;
             var tableName = (spec?.Target as NamedTableReference)?.SchemaObject?.BaseIdentifier?.Value;
-            target.Mutations.Add(new MutationOp("DELETE", tableName, hasWhere, hasTop, node.StartLine));
+            target.Mutations.Add(new MutationOp("DELETE", tableName, hasWhere, hasTop || _loopDepth > 0, node.StartLine));
             base.Visit(node);
         }
 
@@ -305,13 +307,29 @@ public static class TSqlAstAnalyzer
                 {
                     target.DynamicSqlCalls.Add(new DynamicSqlOp("sp_executesql", node.StartLine));
                 }
-                else if (string.Equals(procName, "sp_rename", StringComparison.OrdinalIgnoreCase))
+                else if (string.Equals(procName, "sp_rename", StringComparison.OrdinalIgnoreCase) && !RenamesIndex(proc))
                 {
                     target.Renames.Add(new RenameOp("sp_rename", null, node.StartLine));
                     target.RecordDdl(node.StartLine);
                 }
             }
             base.Visit(node);
+        }
+
+        // Queries do not name indexes, so running applications do not notice when one is renamed.
+        private static bool RenamesIndex(ExecutableProcedureReference rename)
+        {
+            var kind = rename.Parameters.FirstOrDefault(p => string.Equals(p.Variable?.Name, "@objtype", StringComparison.OrdinalIgnoreCase))
+                ?? (rename.Parameters.Count == 3 && rename.Parameters[2].Variable is null ? rename.Parameters[2] : null);
+            return kind?.ParameterValue is StringLiteral { Value: var value } && string.Equals(value, "INDEX", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // A loop is how a script works through rows in batches.
+        public override void ExplicitVisit(WhileStatement node)
+        {
+            _loopDepth++;
+            base.ExplicitVisit(node);
+            _loopDepth--;
         }
 
         public override void Visit(BeginTransactionStatement node)
@@ -383,8 +401,8 @@ public static class TSqlAstAnalyzer
                 Found = true;
             }
 
-            // EXISTS (SELECT * ...) never returns the columns, so it is safe.
-            public override void ExplicitVisit(ExistsPredicate node)
+            // A subquery in a condition, such as EXISTS (SELECT * ...) or IN (SELECT * ...), adds no columns to the result.
+            public override void ExplicitVisit(ScalarSubquery node)
             {
             }
         }

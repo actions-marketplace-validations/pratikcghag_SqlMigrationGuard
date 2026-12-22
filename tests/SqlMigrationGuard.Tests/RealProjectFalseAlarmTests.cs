@@ -119,6 +119,48 @@ public sealed class RealProjectFalseAlarmTests
     };
 
     [Theory]
+    [InlineData("SMG008", "EXEC sp_rename '[dbo].[Orders].[IX_Old]', 'IX_New', 'INDEX';", false)]
+    [InlineData("SMG008", "EXEC sp_rename @objname = 'dbo.Orders.IX_Old', @newname = 'IX_New', @objtype = 'INDEX';", false)]
+    [InlineData("SMG008", "EXEC sp_rename 'dbo.Orders.Code', 'OrderCode', 'COLUMN';", true)]
+    [InlineData("SMG008", "EXEC sp_rename 'dbo.Orders', 'CustomerOrders';", true)]
+    [InlineData("SMG018", "INSERT INTO dbo.A (Id) SELECT b.Id FROM dbo.B b WHERE b.Id IN (SELECT * FROM @Ids);", false)]
+    [InlineData("SMG018", "INSERT INTO a (id) SELECT b.id::int FROM b WHERE b.id IN (SELECT * FROM c);", false)]
+    [InlineData("SMG018", "INSERT INTO dbo.A SELECT * FROM dbo.B WHERE Id IN (SELECT Id FROM dbo.C);", true)]
+    [InlineData("SMG018", "INSERT INTO dbo.A SELECT x.* FROM (SELECT * FROM dbo.B) x;", true)]
+    [InlineData("SMG016", "WHILE @@FETCH_STATUS = 0 BEGIN UPDATE dbo.Orders SET Seen = 1 WHERE Id = @Id; FETCH NEXT FROM c INTO @Id; END", false)]
+    [InlineData("SMG016", "WHILE @i < 3 BEGIN SET @i += 1; END; UPDATE dbo.Orders SET Seen = 1 WHERE Seen IS NULL;", true)]
+    [InlineData("SMG010", "WHILE @i < 3 BEGIN UPDATE dbo.Orders SET Seen = 1; END", true)]
+    public void SqlShapesFromRealScripts(string ruleId, string sql, bool expected) => Assert.Equal(expected, Scan(sql).Contains(ruleId));
+
+    public static TheoryData<string, string, bool> ColumnChanges => new()
+    {
+        { "allow NULL rewrites indexes, SQL Server", """b.AlterColumn<string>(name: "C", table: "T", type: "nvarchar(200)", nullable: true, oldClrType: typeof(string), oldType: "nvarchar(200)");""", true },
+        { "new default, SQL Server", """b.AlterColumn<string>(name: "C", table: "T", type: "nvarchar(200)", nullable: false, defaultValue: "x", oldClrType: typeof(string), oldType: "nvarchar(200)");""", false },
+        { "allow NULL, PostgreSQL", """b.AlterColumn<string>(name: "C", table: "T", type: "character varying(20)", nullable: true, oldClrType: typeof(string), oldType: "character varying(20)");""", false },
+        { "drop default, PostgreSQL", """b.AlterColumn<int>(name: "Id", table: "T", type: "integer", nullable: false, oldClrType: typeof(int), oldType: "integer", oldDefaultValue: 1); b.AddColumn<string>(name: "D", table: "T", type: "jsonb", nullable: true);""", false },
+        { "wider text, PostgreSQL", """b.AlterColumn<string>(name: "C", table: "T", type: "character varying(200)", nullable: true, oldNullable: true, oldClrType: typeof(string), oldType: "character varying(20)");""", false },
+        { "no limit, PostgreSQL", """b.AlterColumn<string>(name: "C", table: "T", type: "text", nullable: false, oldClrType: typeof(string), oldType: "character varying(20)");""", false },
+        { "wider text rebuilds indexes, SQL Server", """b.AlterColumn<string>(name: "C", table: "T", type: "nvarchar(200)", nullable: true, oldNullable: true, oldClrType: typeof(string), oldType: "nvarchar(20)");""", true },
+        { "narrower text, PostgreSQL", """b.AlterColumn<string>(name: "C", table: "T", type: "character varying(20)", nullable: true, oldNullable: true, oldClrType: typeof(string), oldType: "character varying(200)");""", true },
+        { "made required, SQL Server", """b.AlterColumn<string>(name: "C", table: "T", type: "nvarchar(200)", nullable: false, defaultValue: "", oldNullable: true, oldClrType: typeof(string), oldType: "nvarchar(200)");""", true },
+        { "allow NULL, MySQL", """b.AlterColumn<string>(name: "C", table: "T", type: "longtext", nullable: true, oldClrType: typeof(string), oldType: "longtext");""", true },
+        { "allow NULL, SQLite", """b.AlterColumn<string>(name: "C", table: "T", type: "TEXT", nullable: true, oldClrType: typeof(string), oldType: "TEXT");""", true },
+        { "allow NULL, database unclear", """b.AlterColumn<string>(name: "C", table: "T", type: "varchar(20)", nullable: true, oldClrType: typeof(string), oldType: "varchar(20)");""", true },
+        { "mixed databases", """b.AlterColumn<string>(name: "C", table: "T", type: "nvarchar(20)", nullable: true, oldClrType: typeof(string), oldType: "nvarchar(20)").Annotation("Npgsql:X", 1).OldAnnotation("Npgsql:X", 1);""", true },
+        { "collation changed", """b.AlterColumn<string>(name: "C", table: "T", type: "nvarchar(20)", nullable: true, collation: "A", oldCollation: "B", oldClrType: typeof(string), oldType: "nvarchar(20)");""", true },
+        { "annotation changed", """b.AlterColumn<string>(name: "C", table: "T", type: "nvarchar(20)", nullable: true, oldClrType: typeof(string), oldType: "nvarchar(20)").Annotation("SqlServer:Sparse", true);""", true },
+        { "type not stated", """b.AlterColumn<string>(name: "C", table: "T", nullable: true, oldClrType: typeof(string)).Annotation("SqlServer:X", 1).OldAnnotation("SqlServer:X", 1);""", true },
+    };
+
+    [Theory]
+    [MemberData(nameof(ColumnChanges))]
+    public async Task OnlyColumnChangesThatCanBeSlow_AreReported(string change, string calls, bool expected)
+    {
+        Assert.NotEmpty(change);
+        await CliAndIdeAgreeOnEfCoreShapes("SMG006", calls, expected);
+    }
+
+    [Theory]
     [MemberData(nameof(EfCoreShapes))]
     public async Task CliAndIdeAgreeOnEfCoreShapes(string ruleId, string calls, bool expected)
     {

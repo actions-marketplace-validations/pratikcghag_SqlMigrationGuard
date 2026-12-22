@@ -447,13 +447,13 @@ internal static class SqlStatementScanner
             if (part.Count > 0) yield return new Cursor(part);
         }
 
-        /// <summary>True for SELECT * or SELECT t.*, but not for COUNT(*), a * b or EXISTS (SELECT * ...).</summary>
+        /// <summary>True for SELECT * or SELECT t.*, but not for COUNT(*), a * b, EXISTS (SELECT * ...) or IN (SELECT * ...).</summary>
         public bool SelectsStar()
         {
             for (var i = _position; i < tokens.Count; i++)
             {
                 if (!tokens[i].IsWord("SELECT")) continue;
-                if (i >= 2 && tokens[i - 1].IsSymbol('(') && tokens[i - 2].IsWord("EXISTS")) continue;
+                if (i >= 2 && tokens[i - 1].IsSymbol('(') && (tokens[i - 2].IsWord("EXISTS") || tokens[i - 2].IsWord("IN"))) continue;
 
                 for (var j = i + 1; j < tokens.Count && !(tokens[j].Depth == tokens[i].Depth && tokens[j].IsWord("FROM")); j++)
                 {

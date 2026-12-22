@@ -57,7 +57,10 @@ public sealed class MigrationAnalyzer
         config ??= SqlGuardConfig.Default;
         var scannedFiles = new List<string>();
         var allFindings = new List<MigrationFinding>();
-        var timeline = new SchemaTimeline();
+
+        // One history per folder. Projects often keep the same migrations once per database provider or
+        // DbContext, each in its own folder, and those describe separate databases.
+        var timelines = new Dictionary<string, SchemaTimeline>(StringComparer.OrdinalIgnoreCase);
 
         // Sort chronologically by filename so cross-migration schema timeline tracks tables & indexes in order.
         var orderedFiles = filePaths
@@ -76,6 +79,9 @@ public sealed class MigrationAnalyzer
 
             scannedFiles.Add(file);
             var parsed = RuleCatalog.ParseForKind(content, kind.Value);
+            var folder = Path.GetDirectoryName(Path.GetFullPath(file)) ?? string.Empty;
+            if (!timelines.TryGetValue(folder, out var timeline))
+                timelines[folder] = timeline = new SchemaTimeline();
             parsed.PriorTimeline = timeline;
             allFindings.AddRange(EvaluateParsed(file, content, kind.Value, parsed, config));
             timeline.RecordMigration(file, parsed);

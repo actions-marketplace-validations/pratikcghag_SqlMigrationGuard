@@ -1,4 +1,3 @@
-using System.Text;
 using SqlMigrationGuard.Core.Configuration;
 using SqlMigrationGuard.Core.Models;
 using SqlMigrationGuard.Core.Parsing;
@@ -48,16 +47,6 @@ public static class RuleCatalog
             ? RoslynEfCoreAnalyzer.Parse(content)
             : TSqlAstAnalyzer.Parse(content);
 
-    internal static int GetLineNumber(string content, int charIndex)
-    {
-        var line = 1;
-        for (var i = 0; i < charIndex && i < content.Length; i++)
-        {
-            if (content[i] == '\n') line++;
-        }
-        return line;
-    }
-
     internal static string GetLineSnippet(string content, int lineNumber)
     {
         var lines = content.Replace("\r\n", "\n").Split('\n');
@@ -94,57 +83,6 @@ public static class RuleCatalog
             }
         }
         return false;
-    }
-
-    /// <summary>
-    /// Blanks out line comments (// or --) and block comments (/* ... */) with spaces while preserving
-    /// exact line numbers and character offsets.
-    /// </summary>
-    internal static string StripCommentsPreservingOffsets(string content, MigrationFileKind kind)
-    {
-        var sb = new StringBuilder(content.Length);
-        var i = 0;
-        var len = content.Length;
-
-        while (i < len)
-        {
-            if (i + 1 < len && content[i] == '/' && content[i + 1] == '*')
-            {
-                sb.Append(' ').Append(' ');
-                i += 2;
-                while (i < len)
-                {
-                    if (i + 1 < len && content[i] == '*' && content[i + 1] == '/')
-                    {
-                        sb.Append(' ').Append(' ');
-                        i += 2;
-                        break;
-                    }
-                    sb.Append(content[i] == '\n' ? '\n' : ' ');
-                    i++;
-                }
-                continue;
-            }
-
-            var isLineComment = kind == MigrationFileKind.EfCoreMigration
-                ? (i + 1 < len && content[i] == '/' && content[i + 1] == '/')
-                : (i + 1 < len && content[i] == '-' && content[i + 1] == '-');
-
-            if (isLineComment)
-            {
-                while (i < len && content[i] != '\n')
-                {
-                    sb.Append(' ');
-                    i++;
-                }
-                continue;
-            }
-
-            sb.Append(content[i]);
-            i++;
-        }
-
-        return sb.ToString();
     }
 
     internal static MigrationFinding? CreateFindingIfNotSuppressed(
@@ -298,7 +236,7 @@ internal sealed class OfflineIndexCreationRule : AstMigrationRule
             if (kind == MigrationFileKind.EfCoreMigration && !op.FromEmbeddedSql)
                 continue;
 
-            if (op.HasOnlineOn || op.HasConcurrently)
+            if (op.HasOnlineOn || op.HasConcurrently || op.IsPostgreSqlSyntax)
                 continue;
 
             if (parsed.WasTableCreatedEarlier(op.TableName, op.LineNumber))
@@ -406,7 +344,7 @@ internal sealed class PostgresIndexWithoutConcurrentlyRule : AstMigrationRule
             if (kind == MigrationFileKind.EfCoreMigration && !op.FromEmbeddedSql)
                 continue;
 
-            if (op.HasConcurrently || op.HasOnlineOn || op.IsClusteredOrNonClusteredExplicit)
+            if (op.HasConcurrently || op.HasOnlineOn || op.IsTSqlSyntax)
                 continue;
 
             if (parsed.WasTableCreatedEarlier(op.TableName, op.LineNumber))
@@ -667,14 +605,21 @@ internal sealed class DuplicateIndexRule : AstMigrationRule
 
     public override IEnumerable<MigrationFinding> Evaluate(string filePath, string content, MigrationFileKind kind, ParsedMigration parsed)
     {
-        var seenInCurrentFile = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var seenInCurrentFile = new Dictionary<string, CreateIndexOp>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var op in parsed.CreateIndexes)
         {
             var sig = SchemaTimeline.BuildIndexSignature(op.TableName, op.Columns);
-            if (string.IsNullOrEmpty(sig)) continue;
+            if (string.IsNullOrEmpty(sig) || op.ReplacesExisting) continue;
 
-            var priorSource = parsed.PriorTimeline?.FindDuplicateIndexSource(op.TableName, op.Columns);
+            // An index that takes over the name of the old one, or arrives as the old one is dropped, replaces it.
+            // A table created here cannot have indexes from earlier migrations.
+            var replacesPrior = parsed.WasTableCreatedEarlier(op.TableName, op.LineNumber)
+                || IsPriorIndex(op.TableName, op.IndexName)
+                || parsed.DropIndexes.Any(d => IsPriorIndex(d.TableName, d.IndexName));
+            bool IsPriorIndex(string? table, string? index) =>
+                string.Equals(parsed.PriorTimeline?.FindIndexSignature(table, index), sig, StringComparison.OrdinalIgnoreCase);
+            var priorSource = replacesPrior ? null : parsed.PriorTimeline?.FindDuplicateIndexSource(op.TableName, op.Columns);
             if (priorSource is not null)
             {
                 var finding = RuleCatalog.CreateFindingIfNotSuppressed(
@@ -684,16 +629,18 @@ internal sealed class DuplicateIndexRule : AstMigrationRule
                 continue;
             }
 
-            if (seenInCurrentFile.TryGetValue(sig, out var firstLine))
+            if (seenInCurrentFile.TryGetValue(sig, out var first)
+                && !parsed.DropIndexes.Any(d => d.LineNumber >= first.LineNumber && d.LineNumber <= op.LineNumber
+                    && string.Equals(ParsedMigration.NormalizeIdentifier(d.IndexName), ParsedMigration.NormalizeIdentifier(first.IndexName), StringComparison.OrdinalIgnoreCase)))
             {
                 var finding = RuleCatalog.CreateFindingIfNotSuppressed(
                     Metadata, filePath, content, op.LineNumber,
-                    $"Index on {sig} duplicates an index already defined earlier in this migration (line {firstLine}).");
+                    $"Index on {sig} duplicates an index already defined earlier in this migration (line {first.LineNumber}).");
                 if (finding is not null) yield return finding;
                 continue;
             }
 
-            seenInCurrentFile[sig] = op.LineNumber;
+            seenInCurrentFile[sig] = op;
         }
     }
 }

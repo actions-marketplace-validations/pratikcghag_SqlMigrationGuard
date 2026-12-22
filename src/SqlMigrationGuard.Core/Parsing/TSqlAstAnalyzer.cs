@@ -1,109 +1,94 @@
-using System.Text.RegularExpressions;
 using Microsoft.SqlServer.TransactSql.ScriptDom;
-using SqlMigrationGuard.Core.Models;
-using SqlMigrationGuard.Core.Rules;
 
 namespace SqlMigrationGuard.Core.Parsing;
 
 /// <summary>
-/// Parses T-SQL migration scripts using Microsoft's official TransactSql.ScriptDom AST parser,
-/// with graceful PostgreSQL-aware fallback for syntax ScriptDom does not cover (e.g. CONCURRENTLY, RENAME COLUMN).
+/// Parses SQL with Microsoft's ScriptDom, the T-SQL parser behind SQL Server tooling.
+/// When ScriptDom reports syntax errors, which is normal for PostgreSQL, <see cref="SqlStatementScanner"/>
+/// reads the statements it could not.
 /// </summary>
 public static class TSqlAstAnalyzer
 {
-    private static readonly Regex PgCreateIndexPattern = new(@"\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\b(?<body>[^;]+);", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex PgRenamePattern = new(@"\bALTER\s+TABLE\s+[\w\.\[\]""]+\s+RENAME\s+(?:TO|COLUMN)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    private static readonly Regex LockTimeoutPattern = new(@"\bSET\s+LOCK_TIMEOUT\b|\bSET\s+(?:LOCAL\s+)?lock_timeout\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
     public static ParsedMigration Parse(string sql)
     {
         var parsed = new ParsedMigration { UsedAstParser = true };
+        var temporaryTables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var parser = new TSql160Parser(initialQuotedIdentifiers: true);
         using var reader = new StringReader(sql);
         var fragment = parser.Parse(reader, out var errors);
 
-        if (fragment is not null)
-        {
-            var visitor = new MigrationScriptDomVisitor(parsed);
-            fragment.Accept(visitor);
-        }
+        var calls = new ProcedureCallCollector();
+        fragment?.Accept(calls);
+        fragment?.Accept(new MigrationScriptDomVisitor(parsed, calls.Names));
 
-        // Check SET LOCK_TIMEOUT (ScriptDom parses it as SetCommandStatement or GeneralSetCommand,
-        // and PostgreSQL uses SET lock_timeout = '...').
-        var stripped = RuleCatalog.StripCommentsPreservingOffsets(sql, MigrationFileKind.TSqlScript);
-        if (LockTimeoutPattern.IsMatch(stripped))
-        {
-            parsed.HasLockTimeout = true;
-        }
-
-        // If ScriptDom encountered syntax errors (common for PostgreSQL-specific DDL like
-        // CREATE INDEX CONCURRENTLY or ALTER TABLE ... RENAME COLUMN), supplement with PG-aware checks
-        // without duplicating statements already captured by ScriptDom.
         if (errors.Count > 0)
+            SqlStatementScanner.Supplement(parsed, sql, temporaryTables);
+
+        // Temp tables are private to the session, so none of the hazards apply to them.
+        parsed.RemoveOperationsOn(table =>
         {
-            SupplementNonTSqlStatements(parsed, sql, stripped);
-        }
+            var name = ParsedMigration.NormalizeIdentifier(table);
+            return name.StartsWith("#", StringComparison.Ordinal) || temporaryTables.Contains(name);
+        });
 
         return parsed;
     }
 
-    private static void SupplementNonTSqlStatements(ParsedMigration parsed, string rawSql, string stripped)
+    private sealed class ProcedureCallCollector : TSqlFragmentVisitor
     {
-        foreach (Match m in PgCreateIndexPattern.Matches(stripped))
-        {
-            var line = RuleCatalog.GetLineNumber(rawSql, m.Index);
-            if (!parsed.CreateIndexes.Any(i => i.LineNumber == line))
-            {
-                parsed.CreateIndexes.Add(new CreateIndexOp(null, null, [], HasOnlineOn: false, HasConcurrently: true, IsClusteredOrNonClusteredExplicit: false, line));
-                parsed.RecordDdl(line);
-            }
-        }
+        public HashSet<string> Names { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        foreach (Match m in PgRenamePattern.Matches(stripped))
-        {
-            var line = RuleCatalog.GetLineNumber(rawSql, m.Index);
-            if (!parsed.Renames.Any(r => r.LineNumber == line))
-            {
-                parsed.Renames.Add(new RenameOp("RENAME", null, line));
-                parsed.RecordDdl(line);
-            }
-        }
+        // A call inside another definition does not run anything either.
+        public override void ExplicitVisit(CreateProcedureStatement node) { }
+        public override void ExplicitVisit(AlterProcedureStatement node) { }
+        public override void ExplicitVisit(CreateOrAlterProcedureStatement node) { }
+        public override void ExplicitVisit(CreateFunctionStatement node) { }
+        public override void ExplicitVisit(AlterFunctionStatement node) { }
+        public override void ExplicitVisit(CreateOrAlterFunctionStatement node) { }
+        public override void ExplicitVisit(CreateTriggerStatement node) { }
+        public override void ExplicitVisit(AlterTriggerStatement node) { }
+        public override void ExplicitVisit(CreateOrAlterTriggerStatement node) { }
 
-        // PostgreSQL CREATE [UNIQUE] INDEX without CONCURRENTLY that failed ScriptDom (e.g. USING gin/btree or IF NOT EXISTS)
-        var pgStdIdx = Regex.Matches(stripped, @"\bCREATE\s+(?:UNIQUE\s+)?INDEX\b(?<body>[^;]+);", RegexOptions.IgnoreCase);
-        foreach (Match m in pgStdIdx)
+        public override void Visit(ExecutableProcedureReference node)
         {
-            var line = RuleCatalog.GetLineNumber(rawSql, m.Index);
-            if (parsed.CreateIndexes.Any(i => i.LineNumber == line)) continue;
-            var body = m.Groups["body"].Value;
-            var hasConcurrent = Regex.IsMatch(body, @"\bCONCURRENTLY\b", RegexOptions.IgnoreCase);
-            var hasOnline = Regex.IsMatch(body, @"\bONLINE\s*=\s*ON\b", RegexOptions.IgnoreCase);
-            var isClustered = Regex.IsMatch(body, @"\bNONCLUSTERED\b|\bCLUSTERED\b", RegexOptions.IgnoreCase);
-            parsed.CreateIndexes.Add(new CreateIndexOp(null, null, [], hasOnline, hasConcurrent, isClustered, line));
-            parsed.RecordDdl(line);
-        }
-
-        // PostgreSQL DROP INDEX without CONCURRENTLY
-        var pgDropIdx = Regex.Matches(stripped, @"\bDROP\s+INDEX\b(?<body>[^;]+);", RegexOptions.IgnoreCase);
-        foreach (Match m in pgDropIdx)
-        {
-            var line = RuleCatalog.GetLineNumber(rawSql, m.Index);
-            if (parsed.DropIndexes.Any(i => i.LineNumber == line)) continue;
-            var body = m.Groups["body"].Value;
-            var isOnline = Regex.IsMatch(body, @"\bCONCURRENTLY\b|\bONLINE\s*=\s*ON\b", RegexOptions.IgnoreCase);
-            parsed.DropIndexes.Add(new DropIndexOp(null, null, isOnline, line));
-            parsed.RecordDdl(line);
-        }
-
-        var ddlMatches = Regex.Matches(stripped, @"\b(ALTER\s+TABLE|CREATE\s+TABLE|DROP\s+TABLE|CREATE\s+(?:UNIQUE\s+)?(?:NONCLUSTERED\s+)?INDEX)\b", RegexOptions.IgnoreCase);
-        if (ddlMatches.Count > parsed.DdlStatementCount)
-        {
-            parsed.DdlStatementCount = ddlMatches.Count;
+            if (node.ProcedureReference?.ProcedureReference?.Name?.BaseIdentifier?.Value is { } name)
+                Names.Add(name);
         }
     }
 
-    private sealed class MigrationScriptDomVisitor(ParsedMigration target) : TSqlFragmentVisitor
+    private sealed class MigrationScriptDomVisitor(ParsedMigration target, ISet<string> calledProcedures) : TSqlFragmentVisitor
     {
+        public override void ExplicitVisit(CreateProcedureStatement node) => ReadProcedure(node);
+        public override void ExplicitVisit(AlterProcedureStatement node) => ReadProcedure(node);
+        public override void ExplicitVisit(CreateOrAlterProcedureStatement node) => ReadProcedure(node);
+        public override void ExplicitVisit(CreateFunctionStatement node) => ReadRoutineBody(node);
+        public override void ExplicitVisit(AlterFunctionStatement node) => ReadRoutineBody(node);
+        public override void ExplicitVisit(CreateOrAlterFunctionStatement node) => ReadRoutineBody(node);
+        public override void ExplicitVisit(CreateTriggerStatement node) => ReadRoutineBody(node);
+        public override void ExplicitVisit(AlterTriggerStatement node) => ReadRoutineBody(node);
+        public override void ExplicitVisit(CreateOrAlterTriggerStatement node) => ReadRoutineBody(node);
+
+        // A script that defines a procedure and then calls it does run the body.
+        private void ReadProcedure(ProcedureStatementBody node)
+        {
+            if (node.ProcedureReference?.Name?.BaseIdentifier?.Value is { } name && calledProcedures.Contains(name))
+                node.AcceptChildren(this);
+            else
+                ReadRoutineBody(node);
+        }
+
+        // Defining a procedure, function or trigger does not run it, so an UPDATE inside one touches no rows
+        // during the migration. SELECT * still matters there, because the definition is what breaks later.
+        private void ReadRoutineBody(TSqlFragment routine)
+        {
+            var body = new ParsedMigration();
+            routine.AcceptChildren(new MigrationScriptDomVisitor(body, calledProcedures));
+            target.SelectStars.AddRange(body.SelectStars);
+        }
+
+        private static IEnumerable<string?> KeyColumns(UniqueConstraintDefinition key) =>
+            key.Columns.Select(c => c.Column?.MultiPartIdentifier?.Identifiers?.LastOrDefault()?.Value);
+
         public override void Visit(CreateTableStatement node)
         {
             var tableName = node.SchemaObjectName?.BaseIdentifier?.Value;
@@ -113,14 +98,20 @@ public static class TSqlAstAnalyzer
             var hasPk = false;
             if (node.Definition?.TableConstraints is not null)
             {
-                hasPk = node.Definition.TableConstraints.OfType<UniqueConstraintDefinition>().Any(c => c.IsPrimaryKey);
+                var keys = node.Definition.TableConstraints.OfType<UniqueConstraintDefinition>().ToList();
+                hasPk = keys.Any(c => c.IsPrimaryKey);
+                foreach (var key in keys)
+                    target.RecordKey(tableName, KeyColumns(key));
             }
 
             if (node.Definition?.ColumnDefinitions is not null)
             {
                 foreach (var col in node.Definition.ColumnDefinitions)
                 {
-                    if (col.Constraints.OfType<UniqueConstraintDefinition>().Any(c => c.IsPrimaryKey))
+                    var columnKeys = col.Constraints.OfType<UniqueConstraintDefinition>().ToList();
+                    if (columnKeys.Count > 0)
+                        target.RecordKey(tableName, [col.ColumnIdentifier?.Value]);
+                    if (columnKeys.Any(c => c.IsPrimaryKey))
                         hasPk = true;
 
                     if (IsUnboundedMaxType(col.DataType))
@@ -205,6 +196,9 @@ public static class TSqlAstAnalyzer
                     var isPkOrDefault = constraint is UniqueConstraintDefinition { IsPrimaryKey: true } or DefaultConstraintDefinition;
                     target.AddConstraints.Add(new AddConstraintOp(tableName, isWithNoCheck, isPkOrDefault, constraint.StartLine));
 
+                    if (constraint is UniqueConstraintDefinition key)
+                        target.RecordKey(tableName, KeyColumns(key));
+
                     if (constraint is ForeignKeyConstraintDefinition fk)
                     {
                         var cols = fk.Columns.Select(c => c.Value).ToList();
@@ -240,7 +234,9 @@ public static class TSqlAstAnalyzer
                 target.RecordIndexedColumn(tableName, col);
 
             var hasOnline = node.IndexOptions.OfType<OnlineIndexOption>().Any(o => o.OptionState == OptionState.On);
-            var isClusteredExplicit = node.Clustered.HasValue;
+            var isTSqlSyntax = node.Clustered.HasValue
+                || node.Name?.QuoteType == QuoteType.SquareBracket
+                || node.OnName?.BaseIdentifier?.QuoteType == QuoteType.SquareBracket;
 
             target.CreateIndexes.Add(new CreateIndexOp(
                 node.Name?.Value,
@@ -248,8 +244,9 @@ public static class TSqlAstAnalyzer
                 cols,
                 HasOnlineOn: hasOnline,
                 HasConcurrently: false,
-                IsClusteredOrNonClusteredExplicit: isClusteredExplicit,
-                node.StartLine));
+                IsTSqlSyntax: isTSqlSyntax,
+                node.StartLine,
+                ReplacesExisting: node.IndexOptions.OfType<IndexStateOption>().Any(o => o.OptionKind == IndexOptionKind.DropExisting && o.OptionState == OptionState.On)));
 
             base.Visit(node);
         }
@@ -275,6 +272,7 @@ public static class TSqlAstAnalyzer
         public override void Visit(UpdateStatement node)
         {
             var spec = node.UpdateSpecification;
+            if (spec?.Target is VariableTableReference) return;
             var hasWhere = spec?.WhereClause is not null;
             var hasTop = spec?.TopRowFilter is not null;
             var tableName = (spec?.Target as NamedTableReference)?.SchemaObject?.BaseIdentifier?.Value;
@@ -285,6 +283,7 @@ public static class TSqlAstAnalyzer
         public override void Visit(DeleteStatement node)
         {
             var spec = node.DeleteSpecification;
+            if (spec?.Target is VariableTableReference) return;
             var hasWhere = spec?.WhereClause is not null;
             var hasTop = spec?.TopRowFilter is not null;
             var tableName = (spec?.Target as NamedTableReference)?.SchemaObject?.BaseIdentifier?.Value;
@@ -339,7 +338,8 @@ public static class TSqlAstAnalyzer
             base.Visit(node);
         }
 
-        public override void Visit(CreateViewStatement node)
+        // Covers CREATE VIEW, ALTER VIEW and CREATE OR ALTER VIEW.
+        public override void Visit(ViewStatementBody node)
         {
             target.RecordDdl(node.StartLine);
             if (ContainsSelectStar(node.SelectStatement))
@@ -381,6 +381,11 @@ public static class TSqlAstAnalyzer
             public override void Visit(SelectStarExpression node)
             {
                 Found = true;
+            }
+
+            // EXISTS (SELECT * ...) never returns the columns, so it is safe.
+            public override void ExplicitVisit(ExistsPredicate node)
+            {
             }
         }
     }

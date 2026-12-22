@@ -100,7 +100,7 @@ public static class ExpandContractPlanner
     public static string FormatPlansMarkdown(IReadOnlyList<SafeMigrationPlan> plans)
     {
         if (plans.Count == 0)
-            return "## SqlMigrationGuard Expand-Contract Plan\n\nNo hazards detected — migration is safe to deploy as-is.\n";
+            return "## SqlMigrationGuard Expand-Contract Plan\n\nNo hazards detected, the migration is safe to deploy as-is.\n";
 
         var sb = new StringBuilder();
         sb.AppendLine("## SqlMigrationGuard Expand-Contract Plan");
@@ -111,7 +111,7 @@ public static class ExpandContractPlanner
         foreach (var plan in plans)
         {
             var file = Path.GetFileName(plan.FilePath);
-            sb.AppendLine($"### `{plan.RuleId}` — {plan.Title} (`{file}:{plan.LineNumber}`)");
+            sb.AppendLine($"### `{plan.RuleId}`: {plan.Title} (`{file}:{plan.LineNumber}`)");
             sb.AppendLine(plan.Summary);
             sb.AppendLine();
             foreach (var phase in plan.Phases)

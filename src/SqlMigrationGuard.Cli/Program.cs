@@ -17,7 +17,7 @@ if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
 
 if (args[0] is "-v" or "--version")
 {
-    Console.WriteLine("SqlMigrationGuard 4.0.0");
+    Console.WriteLine("SqlMigrationGuard 4.0.1");
     return 0;
 }
 
@@ -431,14 +431,14 @@ static SqlGuardConfig BuildConfig(
 static void PrintHelp()
 {
     Console.WriteLine("""
-        SqlMigrationGuard 4.0.0 — Roslyn + ScriptDom AST Migration Safety CLI, Baseline & Governance Engine, Planner & MCP Server
+        SqlMigrationGuard 4.0.1: Roslyn + ScriptDom Migration Safety CLI, Baseline & Governance Engine, Planner & MCP Server
 
         Usage:
           sqlguard scan <path> [options]       Scan EF Core (.cs) and SQL (.sql) migrations
           sqlguard baseline <path> [options]   Snapshot existing historical findings into .sqlguard.baseline.json
           sqlguard plan <path> [options]       Generate zero-downtime Expand-Contract plans for detected hazards
           sqlguard init [options]              Scaffold .sqlguard.json (and optional GitHub Actions SARIF workflow)
-          sqlguard rules                       List all 20 AST-backed safety rules (SMG001-SMG020)
+          sqlguard rules                       List all 20 safety rules (SMG001-SMG020)
           sqlguard mcp                         Start the JSON-RPC 2.0 stdio MCP server for AI coding agents
 
         Options for scan / plan:

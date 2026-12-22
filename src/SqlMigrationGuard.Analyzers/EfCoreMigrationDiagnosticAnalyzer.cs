@@ -1,9 +1,9 @@
 using System.Collections.Immutable;
-using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
+using SqlMigrationGuard.Core.Parsing;
 
 namespace SqlMigrationGuard.Analyzers;
 
@@ -97,8 +97,16 @@ public sealed class EfCoreMigrationDiagnosticAnalyzer : DiagnosticAnalyzer
         var constants = CollectConstants(method.SyntaxTree.GetRoot(context.CancellationToken));
         var createdTables = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var indexedColumns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var indexSignatures = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var indexSignatures = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var pendingFks = new List<(InvocationExpressionSyntax Node, string? Table, List<string> Columns, int Line)>();
+
+        // A primary key or unique constraint has an index of its own, searchable by its leading column.
+        void RecordKey(string tbl, IEnumerable<string> columns)
+        {
+            var leading = NormalizeId(columns.FirstOrDefault());
+            if (!string.IsNullOrEmpty(tbl) && !string.IsNullOrEmpty(leading))
+                indexedColumns.Add(tbl + "." + leading);
+        }
 
         // First pass: collect created tables and indexes so order within Up() is handled accurately.
         foreach (var invocation in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
@@ -114,6 +122,16 @@ public sealed class EfCoreMigrationDiagnosticAnalyzer : DiagnosticAnalyzer
                 var tbl = NormalizeId(GetStringArg(args, "name", 0, constants));
                 if (!string.IsNullOrEmpty(tbl) && !createdTables.ContainsKey(tbl))
                     createdTables[tbl] = line;
+
+                foreach (var key in GetArgument(args, "constraints", -1)?.Expression.DescendantNodes().OfType<InvocationExpressionSyntax>() ?? [])
+                {
+                    if (GetMethodName(key) is "PrimaryKey" or "UniqueConstraint")
+                        RecordKey(tbl, GetKeyColumns(key));
+                }
+            }
+            else if (name is "AddPrimaryKey" or "AddUniqueConstraint")
+            {
+                RecordKey(NormalizeId(GetStringArg(args, "table", 1, constants)), GetStringOrArrayArg(args, "column", "columns", constants));
             }
             else if (name == "CreateIndex")
             {
@@ -192,7 +210,8 @@ public sealed class EfCoreMigrationDiagnosticAnalyzer : DiagnosticAnalyzer
                     var isNotNull = IsBoolFalse(args, "nullable");
                     var hasDefault = HasNamed(args, "defaultValue")
                         || HasNamed(args, "defaultValueSql")
-                        || HasNamed(args, "computedColumnSql");
+                        || HasNamed(args, "computedColumnSql")
+                        || IsGeneratedByDatabase(invocation);
 
                     if (isNotNull && !hasDefault && !isNewTable)
                     {
@@ -239,7 +258,9 @@ public sealed class EfCoreMigrationDiagnosticAnalyzer : DiagnosticAnalyzer
                     if (!string.IsNullOrEmpty(tbl) && cols.Count > 0)
                     {
                         var sig = $"{tbl}({string.Join(",", cols)})";
-                        if (!indexSignatures.Add(sig))
+                        var isDuplicate = indexSignatures.ContainsKey(sig);
+                        indexSignatures[sig] = NormalizeId(GetStringArg(args, "name", 0, constants));
+                        if (isDuplicate)
                         {
                             ReportIfNotSuppressed(context, SMG019, invocation, lines, line,
                                 $"Duplicate index on {sig} detected in the same migration.");
@@ -270,6 +291,8 @@ public sealed class EfCoreMigrationDiagnosticAnalyzer : DiagnosticAnalyzer
                 case "DropIndex":
                 {
                     var idx = GetStringArg(args, "name", 0, constants);
+                    foreach (var dropped in indexSignatures.Where(s => string.Equals(s.Value, NormalizeId(idx), StringComparison.OrdinalIgnoreCase)).ToList())
+                        indexSignatures.Remove(dropped.Key);
                     ReportIfNotSuppressed(context, SMG015, invocation, lines, line,
                         string.IsNullOrEmpty(idx)
                             ? "Migration drops an index offline."
@@ -316,37 +339,26 @@ public sealed class EfCoreMigrationDiagnosticAnalyzer : DiagnosticAnalyzer
         string[] lines,
         int line)
     {
-        if (Regex.IsMatch(sql, @"\bDROP\s+TABLE\b", RegexOptions.IgnoreCase))
-            ReportIfNotSuppressed(context, SMG001, invocation, lines, line, "Embedded migrationBuilder.Sql() drops a table.");
+        // Same engine as the CLI, so the IDE and CI agree about raw SQL.
+        var parsed = TSqlAstAnalyzer.Parse(sql);
 
-        if (Regex.IsMatch(sql, @"\bDROP\s+COLUMN\b", RegexOptions.IgnoreCase))
-            ReportIfNotSuppressed(context, SMG002, invocation, lines, line, "Embedded migrationBuilder.Sql() drops a column.");
-
-        if (Regex.IsMatch(sql, @"\bTRUNCATE\s+TABLE\b", RegexOptions.IgnoreCase))
-            ReportIfNotSuppressed(context, SMG003, invocation, lines, line, "Embedded migrationBuilder.Sql() executes TRUNCATE TABLE.");
-
-        if (Regex.IsMatch(sql, @"\bCREATE\s+(?:UNIQUE\s+)?(?:NONCLUSTERED\s+|CLUSTERED\s+)?INDEX\b", RegexOptions.IgnoreCase)
-            && !Regex.IsMatch(sql, @"\bONLINE\s*=\s*ON\b|\bCONCURRENTLY\b", RegexOptions.IgnoreCase))
+        void Report(DiagnosticDescriptor rule, bool found, string detail)
         {
-            ReportIfNotSuppressed(context, SMG005, invocation, lines, line, "Embedded CREATE INDEX omits WITH (ONLINE = ON) / CONCURRENTLY.");
+            if (found) ReportIfNotSuppressed(context, rule, invocation, lines, line, detail);
         }
 
-        if (Regex.IsMatch(sql, @"\b(?:sp_executesql|EXEC\s*\()", RegexOptions.IgnoreCase))
-            ReportIfNotSuppressed(context, SMG012, invocation, lines, line, "Embedded migrationBuilder.Sql() executes dynamic SQL.");
+        Report(SMG001, parsed.DropTables.Count > 0, "Embedded migrationBuilder.Sql() drops a table.");
+        Report(SMG002, parsed.DropColumns.Count > 0, "Embedded migrationBuilder.Sql() drops a column.");
+        Report(SMG003, parsed.TruncateTables.Count > 0, "Embedded migrationBuilder.Sql() executes TRUNCATE TABLE.");
+        Report(SMG005,
+            parsed.CreateIndexes.Any(i => !i.HasOnlineOn && !i.HasConcurrently && !parsed.WasTableCreatedEarlier(i.TableName, i.LineNumber)),
+            "Embedded CREATE INDEX omits WITH (ONLINE = ON) / CONCURRENTLY.");
+        Report(SMG012, parsed.DynamicSqlCalls.Count > 0, "Embedded migrationBuilder.Sql() executes dynamic SQL.");
+        Report(SMG018, parsed.SelectStars.Count > 0, "Embedded migrationBuilder.Sql() uses SELECT * in a view or INSERT.");
 
-        if (Regex.IsMatch(sql, @"\b(?:CREATE\s+(?:OR\s+ALTER\s+)?VIEW|INSERT\s+INTO)\b[\s\S]*?\bSELECT\s+\*", RegexOptions.IgnoreCase))
-            ReportIfNotSuppressed(context, SMG018, invocation, lines, line, "Embedded migrationBuilder.Sql() uses SELECT * in a view or INSERT.");
-
-        // Unbounded UPDATE / DELETE without WHERE
-        foreach (Match m in Regex.Matches(sql, @"\b(UPDATE|DELETE\s+FROM)\s+[^\r\n;]+", RegexOptions.IgnoreCase))
-        {
-            if (!Regex.IsMatch(m.Value, @"\bWHERE\b", RegexOptions.IgnoreCase))
-            {
-                ReportIfNotSuppressed(context, SMG010, invocation, lines, line,
-                    $"Embedded migrationBuilder.Sql() executes an unbounded {m.Groups[1].Value.ToUpperInvariant()} without a WHERE clause.");
-                break;
-            }
-        }
+        var unbounded = parsed.Mutations.FirstOrDefault(m => !m.HasWhereClause);
+        Report(SMG010, unbounded != null,
+            $"Embedded migrationBuilder.Sql() executes an unbounded {unbounded?.Verb} without a WHERE clause.");
     }
 
     private static void ReportIfNotSuppressed(
@@ -416,6 +428,33 @@ public sealed class EfCoreMigrationDiagnosticAnalyzer : DiagnosticAnalyzer
         return map;
     }
 
+    // table.PrimaryKey("PK_Orders", x => x.Id) or x => new { x.OrderId, x.LineId }
+    private static IEnumerable<string> GetKeyColumns(InvocationExpressionSyntax key) =>
+        key.ArgumentList.Arguments
+            .Select(a => a.Expression)
+            .OfType<LambdaExpressionSyntax>()
+            .SelectMany(l => l.Body.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>())
+            .Select(m => m.Name.Identifier.ValueText);
+
+    // Identity columns fill themselves in, and EF Core marks them with an annotation after the call.
+    private static bool IsGeneratedByDatabase(InvocationExpressionSyntax addColumn)
+    {
+        SyntaxNode node = addColumn;
+        while (node.Parent is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Annotation" or "OldAnnotation" } member
+            && member.Parent is InvocationExpressionSyntax annotation)
+        {
+            var name = (annotation.ArgumentList.Arguments.FirstOrDefault()?.Expression as LiteralExpressionSyntax)?.Token.ValueText;
+            if (name is not null && (name.EndsWith(":Identity", StringComparison.Ordinal)
+                || name.EndsWith(":ValueGenerationStrategy", StringComparison.Ordinal)
+                || name.EndsWith(":Autoincrement", StringComparison.Ordinal)))
+            {
+                return true;
+            }
+            node = annotation;
+        }
+        return false;
+    }
+
     private static ArgumentSyntax? GetArgument(SeparatedSyntaxList<ArgumentSyntax> args, string name, int posFallback)
     {
         foreach (var a in args)
@@ -442,11 +481,11 @@ public sealed class EfCoreMigrationDiagnosticAnalyzer : DiagnosticAnalyzer
 
     private static List<string> GetStringOrArrayArg(SeparatedSyntaxList<ArgumentSyntax> args, string single, string plural, Dictionary<string, string> constants)
     {
-        var s = GetStringArg(args, single, -1, constants);
+        var s = GetStringArg(args, single, 2, constants);
         if (s != null && s.Length > 0)
             return new List<string> { s };
 
-        var p = GetArgument(args, plural, -1);
+        var p = GetArgument(args, plural, 2);
         var list = new List<string>();
         if (p == null) return list;
 

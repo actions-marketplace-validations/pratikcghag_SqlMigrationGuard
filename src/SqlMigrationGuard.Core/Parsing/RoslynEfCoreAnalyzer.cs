@@ -47,10 +47,13 @@ public static class RoslynEfCoreAnalyzer
                     parsed.RecordCreatedTable(tableName, line);
                     parsed.RecordDdl(line);
                     var constraintsArg = GetArgument(args, "constraints", -1);
-                    var hasPk = constraintsArg is not null
-                        && constraintsArg.Expression.DescendantNodes()
-                            .OfType<InvocationExpressionSyntax>()
-                            .Any(inv => GetMethodName(inv) == "PrimaryKey");
+                    var keys = constraintsArg?.Expression.DescendantNodes()
+                        .OfType<InvocationExpressionSyntax>()
+                        .Where(inv => GetMethodName(inv) is "PrimaryKey" or "UniqueConstraint")
+                        .ToList() ?? [];
+                    foreach (var key in keys)
+                        parsed.RecordKey(tableName, GetKeyColumns(key));
+                    var hasPk = keys.Any(inv => GetMethodName(inv) == "PrimaryKey");
                     parsed.CreateTables.Add(new CreateTableOp(tableName ?? string.Empty, hasPk, line));
                     break;
                 }
@@ -88,7 +91,8 @@ public static class RoslynEfCoreAnalyzer
                     var isNotNull = IsBoolArgFalse(args, "nullable");
                     var hasDefault = HasNamedArg(args, "defaultValue")
                         || HasNamedArg(args, "defaultValueSql")
-                        || HasNamedArg(args, "computedColumnSql");
+                        || HasNamedArg(args, "computedColumnSql")
+                        || IsGeneratedByDatabase(invocation);
                     var typeArg = GetStringArg(args, "type", -1, constants);
                     var isUnboundedMax = typeArg is not null
                         && (typeArg.Equals("nvarchar(max)", StringComparison.OrdinalIgnoreCase)
@@ -116,7 +120,7 @@ public static class RoslynEfCoreAnalyzer
                     foreach (var c in cols)
                         parsed.RecordIndexedColumn(tableName, c);
 
-                    parsed.CreateIndexes.Add(new CreateIndexOp(indexName, tableName, cols, HasOnlineOn: false, HasConcurrently: false, IsClusteredOrNonClusteredExplicit: false, line));
+                    parsed.CreateIndexes.Add(new CreateIndexOp(indexName, tableName, cols, HasOnlineOn: false, HasConcurrently: false, IsTSqlSyntax: false, line));
                     parsed.RecordDdl(line);
                     break;
                 }
@@ -129,6 +133,11 @@ public static class RoslynEfCoreAnalyzer
                     parsed.RecordDdl(line);
                     break;
                 }
+
+                case "AddPrimaryKey":
+                case "AddUniqueConstraint":
+                    parsed.RecordKey(GetStringArg(args, "table", 1, constants), GetStringOrStringArrayArg(args, "column", "columns", constants));
+                    break;
 
                 case "RenameTable":
                 case "RenameColumn":
@@ -185,6 +194,33 @@ public static class RoslynEfCoreAnalyzer
             _ => null
         };
 
+    // table.PrimaryKey("PK_Orders", x => x.Id) or x => new { x.OrderId, x.LineId }
+    private static IEnumerable<string?> GetKeyColumns(InvocationExpressionSyntax key) =>
+        key.ArgumentList.Arguments
+            .Select(a => a.Expression)
+            .OfType<LambdaExpressionSyntax>()
+            .SelectMany(l => l.Body.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>())
+            .Select(m => m.Name.Identifier.ValueText);
+
+    // Identity columns fill themselves in, and EF Core marks them with an annotation after the call.
+    private static bool IsGeneratedByDatabase(InvocationExpressionSyntax addColumn)
+    {
+        SyntaxNode node = addColumn;
+        while (node.Parent is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Annotation" or "OldAnnotation" } member
+            && member.Parent is InvocationExpressionSyntax annotation)
+        {
+            var name = (annotation.ArgumentList.Arguments.FirstOrDefault()?.Expression as LiteralExpressionSyntax)?.Token.ValueText;
+            if (name is not null && (name.EndsWith(":Identity", StringComparison.Ordinal)
+                || name.EndsWith(":ValueGenerationStrategy", StringComparison.Ordinal)
+                || name.EndsWith(":Autoincrement", StringComparison.Ordinal)))
+            {
+                return true;
+            }
+            node = annotation;
+        }
+        return false;
+    }
+
     private static ArgumentSyntax? GetArgument(SeparatedSyntaxList<ArgumentSyntax> args, string name, int positionalFallback)
     {
         foreach (var arg in args)
@@ -225,11 +261,11 @@ public static class RoslynEfCoreAnalyzer
         string pluralName,
         IReadOnlyDictionary<string, string> constants)
     {
-        var single = GetStringArg(args, singleName, -1, constants);
+        var single = GetStringArg(args, singleName, 2, constants);
         if (!string.IsNullOrEmpty(single))
             return [single];
 
-        var pluralArg = GetArgument(args, pluralName, -1);
+        var pluralArg = GetArgument(args, pluralName, 2);
         if (pluralArg is null) return [];
 
         var results = new List<string>();

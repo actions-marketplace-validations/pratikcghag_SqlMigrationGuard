@@ -22,6 +22,8 @@ public static class RoslynEfCoreAnalyzer
         // Collect const/readonly string declarations in the class/method so migrationBuilder.Sql(sqlConst) resolves cleanly.
         var constants = CollectStringConstants(root);
 
+        var database = EfCoreColumnChange.DetectDatabase(root);
+
         // Prefer Up(MigrationBuilder ...) method body; fall back to full root for standalone snippets.
         SyntaxNode scope = root.DescendantNodes()
             .OfType<MethodDeclarationSyntax>()
@@ -107,7 +109,8 @@ public static class RoslynEfCoreAnalyzer
                 {
                     var colName = GetStringArg(args, "name", 0, constants);
                     var tableName = GetStringArg(args, "table", 1, constants);
-                    parsed.AlterColumns.Add(new AlterColumnOp(tableName, colName, line));
+                    if (!EfCoreColumnChange.IsMetadataOnly(invocation, database))
+                        parsed.AlterColumns.Add(new AlterColumnOp(tableName, colName, line));
                     parsed.RecordDdl(line);
                     break;
                 }

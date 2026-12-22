@@ -9,7 +9,7 @@
 - NuGet Roslyn IDE Analyzer: https://www.nuget.org/packages/SqlMigrationGuard.Analyzers (`dotnet add package SqlMigrationGuard.Analyzers`)
 - GitHub Action: https://github.com/marketplace/actions/sqlmigrationguard (`uses: pratikcghag/SqlMigrationGuard@v4`)
 - Official MCP Registry ID: `io.github.pratikcghag/sqlmigrationguard`
-- Latest Version: 4.0.1 (MIT License, targets .NET 8, 9, 10+ and netstandard2.0 for Roslyn analyzers)
+- Latest Version: 4.1.0 (MIT License, targets .NET 8, 9, 10+ and netstandard2.0 for Roslyn analyzers)
 
 ## Core Capabilities
 
@@ -17,7 +17,7 @@
    - EF Core C# migrations (`Up(MigrationBuilder)`): parsed via `Microsoft.CodeAnalysis.CSharp` (Roslyn), including embedded `migrationBuilder.Sql(...)` strings, C# 11 multi-line raw string literals (`"""..."""`), `const string` SQL variables, and `nameof(...)`. Ignores `Down()`, `.Designer.cs`, and `ModelSnapshot.cs`.
    - Raw SQL scripts (`.sql`): parsed via `Microsoft.SqlServer.TransactSql.ScriptDom` (`TSql160Parser`). PostgreSQL syntax that ScriptDom rejects is read by a built-in tokenizer and statement scanner, which is not a full PostgreSQL parser.
    - The Roslyn IDE analyzer covers 15 of the 20 rules. `SMG009`, `SMG011`, `SMG013`, `SMG014` and `SMG016` run in the CLI, GitHub Action and MCP server only.
-2. **Cross-Migration Schema Timeline:** Evaluates migrations chronologically so tables/indexes created in earlier migrations prevent false positives (e.g., `SMG004` on newly created tables, `SMG007` FK index checks) and catch duplicate indexes (`SMG019`), with eviction when tables or indexes are dropped.
+2. **Cross-Migration Schema Timeline:** Evaluates the migrations in each folder chronologically so tables/indexes created in earlier migrations prevent false positives (e.g., `SMG004` on newly created tables, `SMG007` FK index checks) and catch duplicate indexes (`SMG019`), with eviction when tables or indexes are dropped.
 3. **Brownfield Baselining (`sqlguard baseline`):** Generates `.sqlguard.baseline.json` with SHA-256 fingerprints of historical findings so legacy repositories pass CI on Day 1 while blocking new hazards.
 4. **Enterprise Governance (`.sqlguard.json`):**
    - `engineEdition`: `"azure-sql"`, `"sqlserver-enterprise"`, `"sqlserver-standard"` (prevents recommending unsupported `ONLINE = ON` on SQL Server Standard), `"postgresql-16"`.
@@ -50,7 +50,7 @@
 - `SMG003` (Error, All): `TRUNCATE TABLE` in migration
 - `SMG004` (Error, All): Non-nullable column added without default on existing table
 - `SMG005` (Warning, SQL Server): `CREATE INDEX` without `WITH (ONLINE = ON)`
-- `SMG006` (Warning, All): `ALTER COLUMN` / `AlterColumn` table-rebuild lock hazard
+- `SMG006` (Warning, All): `ALTER COLUMN` / `AlterColumn` table-rebuild lock hazard (EF Core changes that are quick on every table, such as a new default, are skipped when the file shows it targets SQL Server or PostgreSQL)
 - `SMG007` (Warning, All): Foreign key added without matching index
 - `SMG008` (Warning, All): In-place `RenameTable` / `RenameColumn` / `sp_rename`
 - `SMG009` (Warning, PostgreSQL): PostgreSQL `CREATE INDEX` without `CONCURRENTLY`

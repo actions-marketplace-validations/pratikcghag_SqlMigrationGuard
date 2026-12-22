@@ -43,9 +43,9 @@ protected override void Up(MigrationBuilder migrationBuilder)
 
 ## Checked on Real Projects
 
-Version 4.0.1 was run over 3,008 migration files from 18 open-source .NET projects, including Bitwarden, Jellyfin, ABP and eShop. The first run raised 7,519 warnings, and more than half were false alarms: it compared migrations for different databases with each other, and it treated SQL inside stored procedures as if the migration ran it. Those are fixed, and the same files now raise 3,075.
+Version 4.1.0 was run over 3,008 migration files from 18 open-source .NET projects, including Bitwarden, Jellyfin, ABP and eShop. The first run raised 7,519 warnings, and more than half were false alarms: it compared migrations for different databases with each other, and it treated SQL inside stored procedures as if the migration ran it. Those are fixed, and the same files now raise 3,024.
 
-80 of the remaining warnings were then picked at random and read next to the code. All 80 describe something the migration really does. At least 4 are column changes that are quick in practice, which the tool cannot yet tell apart from slow ones.
+80 of the remaining warnings were then picked at random and read next to the code. 79 were right. The other was a PostgreSQL warning on a SQL Server script, which `--dialect sqlserver` avoids.
 
 One of the findings is a foreign key without an index in BTCPay Server's setup script. The project later [added that index](https://github.com/btcpayserver/btcpayserver/commit/bfddac82591a127ce486e1eb569df6433b795c7f) because deleting a webhook could time out.
 
@@ -180,7 +180,7 @@ Interactive filter & full remediation guides: **[pratikcghag.github.io/SqlMigrat
 | `SMG003` | **Error** | All | `TRUNCATE TABLE` in migration script or `migrationBuilder.Sql(...)` |
 | `SMG004` | **Error** | All | Non-nullable column added without `defaultValue` / `DEFAULT` *(skips tables created in the same migration)* |
 | `SMG005` | **Warning** | SQL Server | `CREATE INDEX` without `WITH (ONLINE = ON)` *(edition-aware for Standard vs Azure/Enterprise)* |
-| `SMG006` | **Warning** | All | `ALTER COLUMN` / `AlterColumn<...>` table-rebuild & Sch-M lock hazard |
+| `SMG006` | **Warning** | All | `ALTER COLUMN` / `AlterColumn<...>` table-rebuild & Sch-M lock hazard *(skips EF Core changes known to be quick on SQL Server and PostgreSQL)* |
 | `SMG007` | **Warning** | All | Foreign key added without a matching index *(cross-migration timeline aware)* |
 | `SMG008` | **Warning** | All | In-place `RenameTable` / `RenameColumn` / `sp_rename` breaking zero-downtime swaps |
 | `SMG009` | **Warning** | PostgreSQL | PostgreSQL `CREATE INDEX` without `CONCURRENTLY` |

@@ -737,7 +737,7 @@
       <a href="#" class="brand">
         <span class="brand-icon">SG</span>
         <span>SqlMigrationGuard</span>
-        <span class="ver-pill">v4.0.1</span>
+        <span class="ver-pill">v4.1.0</span>
       </a>
       <nav class="nav-links">
         <a href="#playground">Live Playground</a>
@@ -877,7 +877,7 @@
             <button class="copy-btn" onclick="copyBlock(this)">Copy</button>
             <pre><code>&lt;!-- Add to your Migrations .csproj or Directory.Build.props --&gt;
 &lt;PackageReference Include="SqlMigrationGuard.Analyzers"
-                  Version="4.0.1"
+                  Version="4.1.0"
                   PrivateAssets="all" /&gt;</code></pre>
           </div>
         </div>
@@ -1017,7 +1017,7 @@ sqlguard plan ./Migrations</code></pre>
   <footer>
     <div class="container foot-inner">
       <div>
-        <strong>SqlMigrationGuard v4.0.1</strong> · Built by <a href="https://github.com/pratikcghag" style="color:var(--text)">Pratik C. Ghag</a> · MIT License
+        <strong>SqlMigrationGuard v4.1.0</strong> · Built by <a href="https://github.com/pratikcghag" style="color:var(--text)">Pratik C. Ghag</a> · MIT License
       </div>
       <div class="foot-links">
         <a href="https://github.com/pratikcghag/SqlMigrationGuard">GitHub</a>
@@ -1224,7 +1224,7 @@ WITH (ONLINE = ON);`
        "CREATE NONCLUSTERED INDEX IX_Orders_CustomerId\nON dbo.Orders (CustomerId);",
        "SET LOCK_TIMEOUT 5000;\nCREATE NONCLUSTERED INDEX IX_Orders_CustomerId\nON dbo.Orders (CustomerId) WITH (ONLINE = ON);"],
       ["SMG006","Warning","All","ALTER COLUMN lock / table-rebuild hazard",
-       "Changing column types or narrowing lengths can rewrite every data page under an exclusive Sch-M / ACCESS EXCLUSIVE lock.",
+       "Changing column types or narrowing lengths can rewrite every data page under an exclusive Sch-M / ACCESS EXCLUSIVE lock. EF Core changes that are quick on every table, such as a new default, are skipped when the file shows it targets SQL Server or PostgreSQL.",
        "ALTER TABLE dbo.Invoices\nALTER COLUMN Amount DECIMAL(18,4) NOT NULL;",
        "-- 1. Add shadow column AmountV2 DECIMAL(18,4) NULL\n-- 2. Dual-write & batch backfill\n-- 3. Switch app reads, then drop old column later"],
       ["SMG007","Warning","All","Foreign key added without a matching index",

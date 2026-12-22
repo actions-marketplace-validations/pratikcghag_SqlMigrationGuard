@@ -1,4 +1,3 @@
-using System.Text;
 using SqlMigrationGuard.Core.Configuration;
 using SqlMigrationGuard.Core.Models;
 using SqlMigrationGuard.Core.Parsing;
@@ -48,16 +47,6 @@ public static class RuleCatalog
             ? RoslynEfCoreAnalyzer.Parse(content)
             : TSqlAstAnalyzer.Parse(content);
 
-    internal static int GetLineNumber(string content, int charIndex)
-    {
-        var line = 1;
-        for (var i = 0; i < charIndex && i < content.Length; i++)
-        {
-            if (content[i] == '\n') line++;
-        }
-        return line;
-    }
-
     internal static string GetLineSnippet(string content, int lineNumber)
     {
         var lines = content.Replace("\r\n", "\n").Split('\n');
@@ -94,57 +83,6 @@ public static class RuleCatalog
             }
         }
         return false;
-    }
-
-    /// <summary>
-    /// Blanks out line comments (// or --) and block comments (/* ... */) with spaces while preserving
-    /// exact line numbers and character offsets.
-    /// </summary>
-    internal static string StripCommentsPreservingOffsets(string content, MigrationFileKind kind)
-    {
-        var sb = new StringBuilder(content.Length);
-        var i = 0;
-        var len = content.Length;
-
-        while (i < len)
-        {
-            if (i + 1 < len && content[i] == '/' && content[i + 1] == '*')
-            {
-                sb.Append(' ').Append(' ');
-                i += 2;
-                while (i < len)
-                {
-                    if (i + 1 < len && content[i] == '*' && content[i + 1] == '/')
-                    {
-                        sb.Append(' ').Append(' ');
-                        i += 2;
-                        break;
-                    }
-                    sb.Append(content[i] == '\n' ? '\n' : ' ');
-                    i++;
-                }
-                continue;
-            }
-
-            var isLineComment = kind == MigrationFileKind.EfCoreMigration
-                ? (i + 1 < len && content[i] == '/' && content[i + 1] == '/')
-                : (i + 1 < len && content[i] == '-' && content[i + 1] == '-');
-
-            if (isLineComment)
-            {
-                while (i < len && content[i] != '\n')
-                {
-                    sb.Append(' ');
-                    i++;
-                }
-                continue;
-            }
-
-            sb.Append(content[i]);
-            i++;
-        }
-
-        return sb.ToString();
     }
 
     internal static MigrationFinding? CreateFindingIfNotSuppressed(

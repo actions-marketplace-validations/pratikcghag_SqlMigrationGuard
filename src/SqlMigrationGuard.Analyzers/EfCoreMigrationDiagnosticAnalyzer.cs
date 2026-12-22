@@ -1,9 +1,9 @@
 using System.Collections.Immutable;
-using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
+using SqlMigrationGuard.Core.Parsing;
 
 namespace SqlMigrationGuard.Analyzers;
 
@@ -316,37 +316,26 @@ public sealed class EfCoreMigrationDiagnosticAnalyzer : DiagnosticAnalyzer
         string[] lines,
         int line)
     {
-        if (Regex.IsMatch(sql, @"\bDROP\s+TABLE\b", RegexOptions.IgnoreCase))
-            ReportIfNotSuppressed(context, SMG001, invocation, lines, line, "Embedded migrationBuilder.Sql() drops a table.");
+        // Same engine as the CLI, so the IDE and CI agree about raw SQL.
+        var parsed = TSqlAstAnalyzer.Parse(sql);
 
-        if (Regex.IsMatch(sql, @"\bDROP\s+COLUMN\b", RegexOptions.IgnoreCase))
-            ReportIfNotSuppressed(context, SMG002, invocation, lines, line, "Embedded migrationBuilder.Sql() drops a column.");
-
-        if (Regex.IsMatch(sql, @"\bTRUNCATE\s+TABLE\b", RegexOptions.IgnoreCase))
-            ReportIfNotSuppressed(context, SMG003, invocation, lines, line, "Embedded migrationBuilder.Sql() executes TRUNCATE TABLE.");
-
-        if (Regex.IsMatch(sql, @"\bCREATE\s+(?:UNIQUE\s+)?(?:NONCLUSTERED\s+|CLUSTERED\s+)?INDEX\b", RegexOptions.IgnoreCase)
-            && !Regex.IsMatch(sql, @"\bONLINE\s*=\s*ON\b|\bCONCURRENTLY\b", RegexOptions.IgnoreCase))
+        void Report(DiagnosticDescriptor rule, bool found, string detail)
         {
-            ReportIfNotSuppressed(context, SMG005, invocation, lines, line, "Embedded CREATE INDEX omits WITH (ONLINE = ON) / CONCURRENTLY.");
+            if (found) ReportIfNotSuppressed(context, rule, invocation, lines, line, detail);
         }
 
-        if (Regex.IsMatch(sql, @"\b(?:sp_executesql|EXEC\s*\()", RegexOptions.IgnoreCase))
-            ReportIfNotSuppressed(context, SMG012, invocation, lines, line, "Embedded migrationBuilder.Sql() executes dynamic SQL.");
+        Report(SMG001, parsed.DropTables.Count > 0, "Embedded migrationBuilder.Sql() drops a table.");
+        Report(SMG002, parsed.DropColumns.Count > 0, "Embedded migrationBuilder.Sql() drops a column.");
+        Report(SMG003, parsed.TruncateTables.Count > 0, "Embedded migrationBuilder.Sql() executes TRUNCATE TABLE.");
+        Report(SMG005,
+            parsed.CreateIndexes.Any(i => !i.HasOnlineOn && !i.HasConcurrently && !parsed.WasTableCreatedEarlier(i.TableName, i.LineNumber)),
+            "Embedded CREATE INDEX omits WITH (ONLINE = ON) / CONCURRENTLY.");
+        Report(SMG012, parsed.DynamicSqlCalls.Count > 0, "Embedded migrationBuilder.Sql() executes dynamic SQL.");
+        Report(SMG018, parsed.SelectStars.Count > 0, "Embedded migrationBuilder.Sql() uses SELECT * in a view or INSERT.");
 
-        if (Regex.IsMatch(sql, @"\b(?:CREATE\s+(?:OR\s+ALTER\s+)?VIEW|INSERT\s+INTO)\b[\s\S]*?\bSELECT\s+\*", RegexOptions.IgnoreCase))
-            ReportIfNotSuppressed(context, SMG018, invocation, lines, line, "Embedded migrationBuilder.Sql() uses SELECT * in a view or INSERT.");
-
-        // Unbounded UPDATE / DELETE without WHERE
-        foreach (Match m in Regex.Matches(sql, @"\b(UPDATE|DELETE\s+FROM)\s+[^\r\n;]+", RegexOptions.IgnoreCase))
-        {
-            if (!Regex.IsMatch(m.Value, @"\bWHERE\b", RegexOptions.IgnoreCase))
-            {
-                ReportIfNotSuppressed(context, SMG010, invocation, lines, line,
-                    $"Embedded migrationBuilder.Sql() executes an unbounded {m.Groups[1].Value.ToUpperInvariant()} without a WHERE clause.");
-                break;
-            }
-        }
+        var unbounded = parsed.Mutations.FirstOrDefault(m => !m.HasWhereClause);
+        Report(SMG010, unbounded != null,
+            $"Embedded migrationBuilder.Sql() executes an unbounded {unbounded?.Verb} without a WHERE clause.");
     }
 
     private static void ReportIfNotSuppressed(

@@ -66,8 +66,10 @@ public sealed class SchemaTimeline
             var normTbl = ParsedMigration.NormalizeIdentifier(dropIdx.TableName);
             var key = string.IsNullOrEmpty(normTbl) ? normName : $"{normTbl}.{normName}";
 
-            if (IndexNameToSignature.Remove(key, out var sig) || IndexNameToSignature.Remove(normName, out sig))
+            if (IndexNameToSignature.TryGetValue(key, out var sig) || IndexNameToSignature.TryGetValue(normName, out sig))
             {
+                IndexNameToSignature.Remove(key);
+                IndexNameToSignature.Remove(normName);
                 IndexSignatures.Remove(sig);
             }
         }

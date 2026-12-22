@@ -53,7 +53,8 @@ public sealed class ParsedMigration
         var norm = NormalizeIdentifier(tableName);
         if (string.IsNullOrEmpty(norm)) return;
         CreatedTables.Add(norm);
-        CreatedTableLines.TryAdd(norm, lineNumber);
+        if (!CreatedTableLines.ContainsKey(norm))
+            CreatedTableLines.Add(norm, lineNumber);
     }
 
     public bool WasTableCreatedEarlier(string? tableName, int currentLine)
@@ -97,8 +98,8 @@ public sealed class ParsedMigration
     {
         int MapLine(int sqlLine) => csharpBaseLine + Math.Max(0, sqlLine - 1);
 
-        foreach (var (tbl, line) in embedded.CreatedTableLines)
-            RecordCreatedTable(tbl, MapLine(line));
+        foreach (var created in embedded.CreatedTableLines)
+            RecordCreatedTable(created.Key, MapLine(created.Value));
         foreach (var idx in embedded.IndexedColumns)
             IndexedColumns.Add(idx);
 
@@ -129,13 +130,65 @@ public sealed class ParsedMigration
         }
     }
 
+    /// <summary>Copies over operations found on lines where this migration has none of the same kind.</summary>
+    internal void MergeMissingFrom(ParsedMigration other)
+    {
+        foreach (var created in other.CreatedTableLines)
+            RecordCreatedTable(created.Key, created.Value);
+        foreach (var column in other.IndexedColumns)
+            IndexedColumns.Add(column);
+
+        AddMissing(CreateTables, other.CreateTables, x => x.LineNumber);
+        AddMissing(DropTables, other.DropTables, x => x.LineNumber);
+        AddMissing(DropColumns, other.DropColumns, x => x.LineNumber);
+        AddMissing(DropIndexes, other.DropIndexes, x => x.LineNumber);
+        AddMissing(TruncateTables, other.TruncateTables, x => x.LineNumber);
+        AddMissing(AddColumns, other.AddColumns, x => x.LineNumber);
+        AddMissing(AlterColumns, other.AlterColumns, x => x.LineNumber);
+        AddMissing(CreateIndexes, other.CreateIndexes, x => x.LineNumber);
+        AddMissing(AddForeignKeys, other.AddForeignKeys, x => x.LineNumber);
+        AddMissing(Renames, other.Renames, x => x.LineNumber);
+        AddMissing(AddConstraints, other.AddConstraints, x => x.LineNumber);
+        AddMissing(Mutations, other.Mutations, x => x.LineNumber);
+        AddMissing(SelectStars, other.SelectStars, x => x.LineNumber);
+
+        HasLockTimeout |= other.HasLockTimeout;
+        DdlStatementCount = Math.Max(DdlStatementCount, other.DdlStatementCount);
+        if (other.FirstDdlLineNumber > 0 && (FirstDdlLineNumber == 0 || other.FirstDdlLineNumber < FirstDdlLineNumber))
+            FirstDdlLineNumber = other.FirstDdlLineNumber;
+    }
+
+    /// <summary>Forgets every operation on the tables that match.</summary>
+    internal void RemoveOperationsOn(Func<string?, bool> matches)
+    {
+        var removedDdl = CreateTables.RemoveAll(x => matches(x.TableName))
+            + DropTables.RemoveAll(x => matches(x.TableName))
+            + TruncateTables.RemoveAll(x => matches(x.TableName))
+            + CreateIndexes.RemoveAll(x => matches(x.TableName))
+            + DropIndexes.RemoveAll(x => matches(x.TableName))
+            + AlterColumns.RemoveAll(x => matches(x.TableName));
+        DdlStatementCount = Math.Max(0, DdlStatementCount - removedDdl);
+
+        DropColumns.RemoveAll(x => matches(x.TableName));
+        AddColumns.RemoveAll(x => matches(x.TableName));
+        AddForeignKeys.RemoveAll(x => matches(x.TableName));
+        AddConstraints.RemoveAll(x => matches(x.TableName));
+        Mutations.RemoveAll(x => matches(x.TableName));
+    }
+
+    private static void AddMissing<T>(List<T> target, List<T> candidates, Func<T, int> line)
+    {
+        var knownLines = new HashSet<int>(target.Select(line));
+        target.AddRange(candidates.Where(c => !knownLines.Contains(line(c))));
+    }
+
     public static string NormalizeIdentifier(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-        var cleaned = raw.Trim().Replace("[", "").Replace("]", "").Replace("\"", "").Replace("`", "");
+        var cleaned = raw!.Trim().Replace("[", "").Replace("]", "").Replace("\"", "").Replace("`", "");
         var lastDot = cleaned.LastIndexOf('.');
         return lastDot >= 0 && lastDot + 1 < cleaned.Length
-            ? cleaned[(lastDot + 1)..]
+            ? cleaned.Substring(lastDot + 1)
             : cleaned;
     }
 }

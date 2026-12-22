@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="description" content="Static Roslyn + Microsoft ScriptDom AST migration safety analyzer, IDE Analyzer, Brownfield Baseline, GitHub Action & MCP Server for EF Core, SQL Server, and PostgreSQL." />
-  <title>SqlMigrationGuard — Zero-Downtime EF Core & SQL Migration Safety</title>
+  <title>SqlMigrationGuard: Zero-Downtime EF Core & SQL Migration Safety</title>
   <link rel="alternate" type="text/plain" href="llms.txt" title="LLM Specification" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -737,7 +737,7 @@
       <a href="#" class="brand">
         <span class="brand-icon">SG</span>
         <span>SqlMigrationGuard</span>
-        <span class="ver-pill">v4.0.0</span>
+        <span class="ver-pill">v4.0.1</span>
       </a>
       <nav class="nav-links">
         <a href="#playground">Live Playground</a>
@@ -781,7 +781,7 @@
         </div>
 
         <div class="metrics">
-          <span><strong>20</strong> AST Safety Rules</span>
+          <span><strong>20</strong> Safety Rules</span>
           <span>·</span>
           <span><strong>.NET 8, 9 &amp; 10+</strong></span>
           <span>·</span>
@@ -795,7 +795,7 @@
       <div class="ide-window" aria-label="Visual Studio Roslyn Analyzer preview">
         <div class="ide-bar">
           <div class="dots"><span class="d-r"></span><span class="d-y"></span><span class="d-g"></span></div>
-          <span>20261221_UpdateOrdersSchema.cs — SqlMigrationGuard.Analyzers</span>
+          <span>20261221_UpdateOrdersSchema.cs · SqlMigrationGuard.Analyzers</span>
           <span style="color:#f87171;white-space:nowrap;flex-shrink:0">2 Errors · 1 Warning</span>
         </div>
         <div class="ide-body">
@@ -829,7 +829,7 @@
         <div>
           <div class="sec-kicker">Interactive Demo</div>
           <h2 class="sec-title">Try the Migration Analyzer in Your Browser</h2>
-          <p class="sec-desc">Pick a real-world migration hazard or edit the C# / SQL snippet below to preview instant findings and zero-downtime Expand-Contract plans.</p>
+          <p class="sec-desc">Pick a real-world migration hazard or edit the C# / SQL snippet below to preview findings and Expand-Contract plans. This preview uses simplified pattern checks in your browser. The installed tool uses the real C# and T-SQL parsers.</p>
         </div>
       </div>
 
@@ -862,7 +862,7 @@
         <div>
           <div class="sec-kicker">30-Second Integration</div>
           <h2 class="sec-title">Everywhere Your Team Writes Migrations</h2>
-          <p class="sec-desc">One shared rule catalog (<code>SMG001</code>–<code>SMG020</code>) across Visual Studio/Rider, local CLI, GitHub Actions, and MCP-enabled AI agents.</p>
+          <p class="sec-desc">One shared rule catalog (<code>SMG001</code>–<code>SMG020</code>) across the CLI, GitHub Actions and MCP-enabled AI agents. The IDE analyzer covers 15 of them.</p>
         </div>
       </div>
 
@@ -877,7 +877,7 @@
             <button class="copy-btn" onclick="copyBlock(this)">Copy</button>
             <pre><code>&lt;!-- Add to your Migrations .csproj or Directory.Build.props --&gt;
 &lt;PackageReference Include="SqlMigrationGuard.Analyzers"
-                  Version="4.0.0"
+                  Version="4.0.1"
                   PrivateAssets="all" /&gt;</code></pre>
           </div>
         </div>
@@ -992,7 +992,7 @@ sqlguard plan ./Migrations</code></pre>
       <div class="sec-head">
         <div>
           <div class="sec-kicker">Complete Rule Reference</div>
-          <h2 class="sec-title">20 AST-Backed Safety Rules</h2>
+          <h2 class="sec-title">20 Safety Rules</h2>
           <p class="sec-desc">Click any rule to view why it causes production incidents and compare the unsafe migration against the zero-downtime Expand-Contract pattern.</p>
         </div>
       </div>
@@ -1017,7 +1017,7 @@ sqlguard plan ./Migrations</code></pre>
   <footer>
     <div class="container foot-inner">
       <div>
-        <strong>SqlMigrationGuard v4.0.0</strong> · Built by <a href="https://github.com/pratikcghag" style="color:var(--text)">Pratik C. Ghag</a> · MIT License
+        <strong>SqlMigrationGuard v4.0.1</strong> · Built by <a href="https://github.com/pratikcghag" style="color:var(--text)">Pratik C. Ghag</a> · MIT License
       </div>
       <div class="foot-links">
         <a href="https://github.com/pratikcghag/SqlMigrationGuard">GitHub</a>
@@ -1153,7 +1153,7 @@ WITH (ONLINE = ON);`
           msg: "Unindexed FK columns cause full table scans on joins and cascading parent deletes.",
           fix: "Add migrationBuilder.CreateIndex(...) on the FK column in the same migration." });
       }
-      const muts = code.match(/\b(?:UPDATE|DELETE\s+FROM)\s+[^\r\n;]+/gi) || [];
+      const muts = code.match(/\b(?:UPDATE|DELETE\s+FROM)\s+[^;]+/gi) || [];
       if (muts.some(m => !/\bWHERE\b/i.test(m))) {
         findings.push({ id: "SMG010", sev: "Error", title: "Unbounded UPDATE / DELETE without WHERE",
           msg: "Mutates every row in the table in a single transaction, risking log exhaustion and full table locks.",

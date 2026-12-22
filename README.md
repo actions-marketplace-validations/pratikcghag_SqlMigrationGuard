@@ -8,9 +8,9 @@
 [![.NET 8 | 9 | 10+](https://img.shields.io/badge/.NET-8%20%7C%209%20%7C%2010%2B-512BD4)](https://dotnet.microsoft.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg)](LICENSE)
 
-**Catch EF Core and SQL migrations that lock production tables or break zero-downtime deployments — before they merge.**
+**Catch EF Core and SQL migrations that lock production tables or break zero-downtime deployments, before they merge.**
 
-No live database connection. No connection strings in CI. Powered by **Roslyn** (C# AST) + **Microsoft ScriptDom** (T-SQL AST), not fragile regex.
+No live database connection. No connection strings in CI. C# is parsed with **Roslyn** and T-SQL with **Microsoft ScriptDom**, so comments, strings and multi-line statements are read correctly.
 
 [**Rule Docs**](https://pratikcghag.github.io/SqlMigrationGuard/) · [**NuGet (`SqlMigrationGuard`)**](https://www.nuget.org/packages/SqlMigrationGuard) · [**Roslyn Analyzer (`SqlMigrationGuard.Analyzers`)**](https://www.nuget.org/packages/SqlMigrationGuard.Analyzers) · [**GitHub Action**](https://github.com/marketplace/actions/sqlmigrationguard) · [**`llms.txt` (AI Spec)**](https://pratikcghag.github.io/SqlMigrationGuard/llms.txt)
 
@@ -37,7 +37,7 @@ protected override void Up(MigrationBuilder migrationBuilder)
 }
 ```
 
-**SqlMigrationGuard** flags all 3 hazards automatically—in your **IDE**, in **GitHub Actions**, or inside your **AI coding agent**—and generates the exact **Expand-Backfill-Contract** zero-downtime SQL plan to ship the change safely.
+**SqlMigrationGuard** flags all 3 hazards automatically in your **IDE**, in **GitHub Actions**, or inside your **AI coding agent**, and generates the exact **Expand-Backfill-Contract** zero-downtime SQL plan to ship the change safely.
 
 ---
 
@@ -49,6 +49,8 @@ Get real-time red/yellow squiggles in **Visual Studio, Rider, and VS Code** the 
 ```bash
 dotnet add package SqlMigrationGuard.Analyzers
 ```
+
+The analyzer covers 15 of the 20 rules. `SMG009`, `SMG011`, `SMG013`, `SMG014` and `SMG016` run in the CLI, GitHub Action and MCP server only.
 
 ### 2. From the Terminal (`.NET` Global CLI)
 ```bash
@@ -103,7 +105,7 @@ Updates **one sticky PR comment in-place** across commits (no comment spam) with
 | `plan_safe_migration` | Generate step-by-step Expand-Backfill-Contract remediation SQL for a snippet | `code` |
 | `create_migration_baseline` | Fingerprint existing legacy hazards into `.sqlguard.baseline.json` | `path` |
 | `explain_rule` | Return full documentation and Expand-Contract phases for `SMG001`–`SMG020` | `ruleId` |
-| `list_safety_rules` | Return all 20 AST-backed rules with severities and dialects | *(none)* |
+| `list_safety_rules` | Return all 20 rules with severities and dialects | *(none)* |
 
 </details>
 
@@ -125,7 +127,7 @@ This creates `.sqlguard.baseline.json` with SHA-256 fingerprints of existing his
 
 ## Configuration (`.sqlguard.json`)
 
-Optional—auto-discovered from your repo root (with full JSON Schema autocomplete in VS Code, Visual Studio, and Rider):
+Optional, and auto-discovered from your repo root (with full JSON Schema autocomplete in VS Code, Visual Studio, and Rider):
 
 ```json
 {
@@ -155,7 +157,7 @@ Optional—auto-discovered from your repo root (with full JSON Schema autocomple
 
 ---
 
-## All 20 AST-Backed Safety Rules
+## All 20 Safety Rules
 
 Interactive filter & full remediation guides: **[pratikcghag.github.io/SqlMigrationGuard](https://pratikcghag.github.io/SqlMigrationGuard/)**
 
@@ -184,6 +186,20 @@ Interactive filter & full remediation guides: **[pratikcghag.github.io/SqlMigrat
 
 ---
 
+## How It Reads Your SQL
+
+| Input | Parsed with |
+| :--- | :--- |
+| EF Core C# migrations | Roslyn syntax tree, `Up()` only |
+| T-SQL, in `.sql` files or `migrationBuilder.Sql(...)` | Microsoft ScriptDom |
+| PostgreSQL syntax that ScriptDom rejects (`ADD COLUMN`, `CASCADE`, `CONCURRENTLY`, `::` casts) | A built-in tokenizer and statement scanner |
+
+The PostgreSQL scanner understands the statements the rules need. It is not a full PostgreSQL parser and does not look inside `DO $$ ... $$` blocks. SQL built at runtime, such as strings assembled from variables, cannot be checked statically.
+
+Found a miss or a false alarm? Please [open an issue](https://github.com/pratikcghag/SqlMigrationGuard/issues) with the SQL.
+
+---
+
 ## CLI Reference
 
 ```text
@@ -199,4 +215,4 @@ sqlguard mcp               Start JSON-RPC 2.0 stdio Model Context Protocol serve
 
 ## Contributing & License
 
-Contributions for new AST rules and dialect checks are welcome—see [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under the [MIT License](LICENSE).
+Contributions for new rules and dialect checks are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under the [MIT License](LICENSE).

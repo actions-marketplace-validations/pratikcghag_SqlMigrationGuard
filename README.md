@@ -14,7 +14,9 @@ No live database connection. No connection strings in CI. C# is parsed with **Ro
 
 [**Rule Docs**](https://pratikcghag.github.io/SqlMigrationGuard/) · [**NuGet (`SqlMigrationGuard`)**](https://www.nuget.org/packages/SqlMigrationGuard) · [**Roslyn Analyzer (`SqlMigrationGuard.Analyzers`)**](https://www.nuget.org/packages/SqlMigrationGuard.Analyzers) · [**GitHub Action**](https://github.com/marketplace/actions/sqlmigrationguard) · [**`llms.txt` (AI Spec)**](https://pratikcghag.github.io/SqlMigrationGuard/llms.txt)
 
-![sqlguard finding a dropped column in a migration that EF Core generated](https://raw.githubusercontent.com/pratikcghag/SqlMigrationGuard/main/docs/demo.gif)
+[![A migration with 4 risks, and SqlMigrationGuard reporting each one on the pull request](https://raw.githubusercontent.com/pratikcghag/SqlMigrationGuard/main/docs/pull-request.gif)](https://github.com/pratikcghag/sqlmigrationguard-demo/pull/1)
+
+**[Open the example pull request](https://github.com/pratikcghag/sqlmigrationguard-demo/pull/1)** to see the failed check and the warning on each line, without installing anything.
 
 ---
 

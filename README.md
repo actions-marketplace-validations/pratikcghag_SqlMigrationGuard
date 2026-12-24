@@ -53,6 +53,14 @@ A warning is a prompt to check, not proof of a bug. The [method, projects and co
 
 ---
 
+## Guides
+
+- [Add it to an existing project](https://github.com/pratikcghag/SqlMigrationGuard/blob/main/docs/existing-project.md): from the first scan to a check on every pull request
+- [Rename a column in EF Core without downtime](https://github.com/pratikcghag/SqlMigrationGuard/blob/main/docs/rename-a-column.md), with a [demo you can run](https://github.com/pratikcghag/SqlMigrationGuard/tree/main/samples/rename-a-column)
+- [Use it in Azure DevOps](https://github.com/pratikcghag/SqlMigrationGuard/blob/main/docs/azure-devops.md)
+
+---
+
 ## Pick Your Setup (30 Seconds)
 
 ### 1. In Your IDE & `dotnet build` (Roslyn Analyzer + Lightbulb CodeFix)

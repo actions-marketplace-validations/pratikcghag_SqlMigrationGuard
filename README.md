@@ -174,8 +174,10 @@ Optional, and auto-discovered from your repo root (with full JSON Schema autocom
 }
 ```
 
+- **`dialect`:** `"all"` (default), `"sqlserver"` or `"postgresql"`. With `"all"`, a folder name such as `App.SqlServer`, `Postgres` or `Storage.Sqlite` decides which database rules run. Set it when your folders don't say.
 - **`engineEdition`:** `"azure-sql"`, `"sqlserver-enterprise"`, `"sqlserver-standard"` (automatically avoids recommending `WITH (ONLINE = ON)` on Standard Edition where SQL Server rejects it), or `"postgresql-16"`.
 - **`protectedTables`:** Automatically escalates `Warning` / `Info` hazards (`ALTER COLUMN`, unindexed FKs) to blocking `Error`s on high-traffic core tables.
+- **Undo scripts:** `x.down.sql`, `down.sql` and Flyway `U2__x.sql` are skipped, like `Down()` in EF Core. To check one, scan that file by name.
 - **Inline & file suppressions:** Annotate reviewed exceptions directly in C# or SQL:
   ```csharp
   // sqlguard-ignore: SMG002 -- column unreferenced since release v2.4

@@ -15,7 +15,7 @@ inputs:
     required: false
     default: ''
   dialect:
-    description: 'Database dialect filter: all, sqlserver, postgresql'
+    description: 'Database dialect: sqlserver or postgresql. With all, .sqlguard.json decides'
     required: false
     default: 'all'
   engine-edition:
@@ -52,7 +52,7 @@ runs:
   using: 'composite'
   steps:
     - name: Setup .NET 10
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@v5
       with:
         dotnet-version: '10.0.x'
 
@@ -74,6 +74,10 @@ runs:
         if [ -n "${{ inputs.diff-base }}" ]; then
           EXTRA_ARGS+=(--diff-base "${{ inputs.diff-base }}")
         fi
+        # "all" is the default here. Passing it on would replace the dialect in .sqlguard.json.
+        if [ "${{ inputs.dialect }}" != "all" ]; then
+          EXTRA_ARGS+=(--dialect "${{ inputs.dialect }}")
+        fi
         if [ -n "${{ inputs.engine-edition }}" ]; then
           EXTRA_ARGS+=(--engine "${{ inputs.engine-edition }}")
         fi
@@ -82,11 +86,11 @@ runs:
         fi
 
         if [ "${{ inputs.upload-sarif }}" = "true" ]; then
-          sqlguard scan "${{ inputs.path }}" "${EXTRA_ARGS[@]}" --dialect "${{ inputs.dialect }}" --format sarif --output sqlguard.sarif --fail-on none
+          sqlguard scan "${{ inputs.path }}" "${EXTRA_ARGS[@]}" --format sarif --output sqlguard.sarif --fail-on none
           echo "sarif-file=sqlguard.sarif" >> "$GITHUB_OUTPUT"
         fi
 
-        sqlguard scan "${{ inputs.path }}" "${EXTRA_ARGS[@]}" --dialect "${{ inputs.dialect }}" --format pr-comment --output sqlguard-pr-comment.md --fail-on none
+        sqlguard scan "${{ inputs.path }}" "${EXTRA_ARGS[@]}" --format pr-comment --output sqlguard-pr-comment.md --fail-on none
         if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
           cat sqlguard-pr-comment.md >> "$GITHUB_STEP_SUMMARY"
         fi
@@ -103,6 +107,6 @@ runs:
           fi
         fi
 
-        sqlguard scan "${{ inputs.path }}" "${EXTRA_ARGS[@]}" --dialect "${{ inputs.dialect }}" --format text --fail-on "${{ inputs.fail-on }}"
+        sqlguard scan "${{ inputs.path }}" "${EXTRA_ARGS[@]}" --format text --fail-on "${{ inputs.fail-on }}"
       env:
         GH_TOKEN: ${{ github.token }}

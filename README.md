@@ -14,7 +14,9 @@ No live database connection. No connection strings in CI. C# is parsed with **Ro
 
 [**Rule Docs**](https://pratikcghag.github.io/SqlMigrationGuard/) · [**NuGet (`SqlMigrationGuard`)**](https://www.nuget.org/packages/SqlMigrationGuard) · [**Roslyn Analyzer (`SqlMigrationGuard.Analyzers`)**](https://www.nuget.org/packages/SqlMigrationGuard.Analyzers) · [**GitHub Action**](https://github.com/marketplace/actions/sqlmigrationguard) · [**`llms.txt` (AI Spec)**](https://pratikcghag.github.io/SqlMigrationGuard/llms.txt)
 
-![sqlguard finding a dropped column in a migration that EF Core generated](https://raw.githubusercontent.com/pratikcghag/SqlMigrationGuard/main/docs/demo.gif)
+[![A migration with 4 risks, and SqlMigrationGuard reporting each one on the pull request](https://raw.githubusercontent.com/pratikcghag/SqlMigrationGuard/main/docs/pull-request.gif)](https://github.com/pratikcghag/sqlmigrationguard-demo/pull/1)
+
+**[Open the example pull request](https://github.com/pratikcghag/sqlmigrationguard-demo/pull/1)** to see the failed check and the warning on each line, without installing anything.
 
 ---
 
@@ -50,6 +52,14 @@ Version 4.1.0 was run over 3,008 migration files from 18 open-source .NET projec
 One of the findings is a foreign key without an index in BTCPay Server's setup script. The project later [added that index](https://github.com/btcpayserver/btcpayserver/commit/bfddac82591a127ce486e1eb569df6433b795c7f) because deleting a webhook could time out.
 
 A warning is a prompt to check, not proof of a bug. The [method, projects and commits](https://github.com/pratikcghag/SqlMigrationGuard/blob/main/docs/real-projects.md) are listed so you can repeat it.
+
+---
+
+## Guides
+
+- [Add it to an existing project](https://github.com/pratikcghag/SqlMigrationGuard/blob/main/docs/existing-project.md): from the first scan to a check on every pull request
+- [Rename a column in EF Core without downtime](https://github.com/pratikcghag/SqlMigrationGuard/blob/main/docs/rename-a-column.md), with a [demo you can run](https://github.com/pratikcghag/SqlMigrationGuard/tree/main/samples/rename-a-column)
+- [Use it in Azure DevOps](https://github.com/pratikcghag/SqlMigrationGuard/blob/main/docs/azure-devops.md)
 
 ---
 

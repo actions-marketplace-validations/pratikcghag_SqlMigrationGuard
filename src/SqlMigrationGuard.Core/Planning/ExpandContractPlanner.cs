@@ -65,16 +65,16 @@ public static class ExpandContractPlanner
                 "Avoid full-table Sch-M locks on type-narrowing or type-changing ALTER COLUMN.",
                 [
                     new("1. Expand (Shadow Column)", "Add a new nullable column with the target data type.", "ALTER TABLE dbo.Invoices ADD AmountDecimal DECIMAL(18,4) NULL;"),
-                    new("2. Dual-Write & Backfill", "Write to both columns in app code and backfill historical rows in batches.", "UPDATE TOP (5000) dbo.Invoices SET AmountDecimal = CAST(Amount AS DECIMAL(18,4)) WHERE AmountDecimal IS NULL;"),
-                    new("3. Cutover & Contract", "Switch reads to the new column, deploy, then drop the old column in a later release.", "-- Switch reads to AmountDecimal, then drop Amount in release vN+2")
+                    new("2. Dual-Write & Backfill", "Deploy a version that writes both columns and still reads the old one. When nothing older is running, copy the rows that differ, in batches. Looking only for NULL misses rows an older version changed later.", "UPDATE TOP (5000) dbo.Invoices SET AmountDecimal = CAST(Amount AS DECIMAL(18,4))\nWHERE EXISTS (SELECT CAST(Amount AS DECIMAL(18,4)) EXCEPT SELECT AmountDecimal);"),
+                    new("3. Cutover & Contract", "Read the new column but keep writing both, and deploy. Stop using the old column in the next release, then drop it in the one after.", "-- Switch reads to AmountDecimal, then drop Amount once no running version uses it")
                 ]),
 
             "SMG008" => new(finding.RuleId, finding.Title, finding.FilePath, finding.LineNumber,
                 "Replace in-place renames with Expand-Contract so old and new pods coexist.",
                 [
                     new("1. Expand", "Add the new column/table alongside the old one.", "ALTER TABLE dbo.Users ADD DisplayName NVARCHAR(200) NULL;"),
-                    new("2. Dual-Write & Backfill", "Dual-write both names in app code and backfill existing rows.", "UPDATE TOP (5000) dbo.Users SET DisplayName = FullName WHERE DisplayName IS NULL;"),
-                    new("3. Contract", "Read exclusively from the new name, deploy, then drop the old column in a follow-up migration.", "-- sqlguard-ignore SMG002: replaced by DisplayName\nALTER TABLE dbo.Users DROP COLUMN FullName;")
+                    new("2. Dual-Write & Backfill", "Deploy a version that writes both and still reads the old one. When nothing older is running, copy the rows that differ, in batches. Looking only for NULL misses rows an older version changed later.", "UPDATE TOP (5000) dbo.Users SET DisplayName = FullName\nWHERE EXISTS (SELECT FullName EXCEPT SELECT DisplayName);"),
+                    new("3. Contract", "Read the new one but keep writing both, and deploy. Stop using the old one in the next release, then drop it in the one after.", "-- sqlguard-ignore SMG002: replaced by DisplayName\nALTER TABLE dbo.Users DROP COLUMN FullName;")
                 ]),
 
             "SMG009" => new(finding.RuleId, finding.Title, finding.FilePath, finding.LineNumber,

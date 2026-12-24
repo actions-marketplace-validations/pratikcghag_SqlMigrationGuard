@@ -9,7 +9,7 @@
 - NuGet Roslyn IDE Analyzer: https://www.nuget.org/packages/SqlMigrationGuard.Analyzers (`dotnet add package SqlMigrationGuard.Analyzers`)
 - GitHub Action: https://github.com/marketplace/actions/sqlmigrationguard (`uses: pratikcghag/SqlMigrationGuard@v4`)
 - Official MCP Registry ID: `io.github.pratikcghag/sqlmigrationguard`
-- Latest Version: 4.1.2 (MIT License, targets .NET 8, 9, 10+ and netstandard2.0 for Roslyn analyzers)
+- Latest Version: 4.1.3 (MIT License, targets .NET 8, 9, 10+ and netstandard2.0 for Roslyn analyzers)
 
 ## Core Capabilities
 

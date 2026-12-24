@@ -14,7 +14,7 @@ No live database connection. No connection strings in CI. C# is parsed with **Ro
 
 [**Rule Docs**](https://pratikcghag.github.io/SqlMigrationGuard/) · [**NuGet (`SqlMigrationGuard`)**](https://www.nuget.org/packages/SqlMigrationGuard) · [**Roslyn Analyzer (`SqlMigrationGuard.Analyzers`)**](https://www.nuget.org/packages/SqlMigrationGuard.Analyzers) · [**GitHub Action**](https://github.com/marketplace/actions/sqlmigrationguard) · [**`llms.txt` (AI Spec)**](https://pratikcghag.github.io/SqlMigrationGuard/llms.txt)
 
-![SqlMigrationGuard Demo](docs/demo.gif)
+![sqlguard finding a dropped column in a migration that EF Core generated](https://raw.githubusercontent.com/pratikcghag/SqlMigrationGuard/main/docs/demo.gif)
 
 ---
 
@@ -62,6 +62,14 @@ Get real-time red/yellow squiggles in **Visual Studio, Rider, and VS Code** the 
 dotnet add package SqlMigrationGuard.Analyzers
 ```
 
+**Adding it to an existing project?** It also checks your old migrations, so a column dropped years ago can fail the build. Turn it down for the migrations you already shipped in `.editorconfig`, and new ones are still checked:
+
+```ini
+# Migrations from 2025 and earlier have already run
+[Migrations/{2023,2024,2025}*.cs]
+dotnet_analyzer_diagnostic.severity = suggestion
+```
+
 The analyzer covers 15 of the 20 rules. `SMG009`, `SMG011`, `SMG013`, `SMG014` and `SMG016` run in the CLI, GitHub Action and MCP server only.
 
 ### 2. From the Terminal (`.NET` Global CLI)
@@ -78,6 +86,12 @@ sqlguard scan . --diff-base origin/main
 sqlguard plan ./Migrations
 ```
 
+With the .NET 10 SDK you can try it once without installing anything:
+
+```bash
+dnx SqlMigrationGuard scan ./Migrations
+```
+
 ### 3. In GitHub Actions (Sticky PR Comment + Code Scanning SARIF)
 Updates **one sticky PR comment in-place** across commits (no comment spam) with a collapsible Expand-Contract fix plan:
 
@@ -92,7 +106,10 @@ Updates **one sticky PR comment in-place** across commits (no comment spam) with
 ```
 *(Or run `sqlguard init --dialect sqlserver --github-action` to scaffold `.sqlguard.json` and `.github/workflows/sqlguard.yml` in one command.)*
 
-### 4. Inside AI Coding Agents (Claude Code, Cursor, VS Code Copilot)
+### 4. In Azure DevOps
+Runs on every pull request and blocks the merge when a migration has an error. See the [Azure DevOps guide](https://github.com/pratikcghag/SqlMigrationGuard/blob/main/docs/azure-devops.md).
+
+### 5. Inside AI Coding Agents (Claude Code, Cursor, VS Code Copilot)
 `sqlguard mcp` runs a local JSON-RPC 2.0 `stdio` Model Context Protocol server (`io.github.pratikcghag/sqlmigrationguard` on the Official MCP Registry) with zero credentials or network calls:
 
 ```json
@@ -125,15 +142,17 @@ Updates **one sticky PR comment in-place** across commits (no comment spam) with
 
 ## Already Have 200+ Legacy Migrations? (10-Second Onboarding)
 
-Don't rewrite 5 years of historical migrations that already ran in production. Baseline them once:
+Don't rewrite 5 years of historical migrations that already ran in production. Baseline them once, from the root of your repository:
 
 ```bash
-sqlguard baseline ./Migrations
+sqlguard baseline .
 ```
 
 This creates `.sqlguard.baseline.json` with SHA-256 fingerprints of existing historical findings. Commit it to Git:
 - **Day-1 CI goes green immediately** (existing migrations are baselined).
-- **Every new or modified migration** is strictly checked against all 20 rules.
+- **Every new migration** is checked against all 20 rules.
+
+The baseline is for the CLI and the GitHub Action. For the IDE analyzer, use the `.editorconfig` setting above.
 
 ---
 
@@ -179,7 +198,7 @@ Interactive filter & full remediation guides: **[pratikcghag.github.io/SqlMigrat
 | `SMG002` | **Error** | All | Destructive `DROP COLUMN` / `DropColumn(...)` breaking rolling deploys |
 | `SMG003` | **Error** | All | `TRUNCATE TABLE` in migration script or `migrationBuilder.Sql(...)` |
 | `SMG004` | **Error** | All | Non-nullable column added without `defaultValue` / `DEFAULT` *(skips tables created in the same migration)* |
-| `SMG005` | **Warning** | SQL Server | `CREATE INDEX` without `WITH (ONLINE = ON)` *(edition-aware for Standard vs Azure/Enterprise)* |
+| `SMG005` | **Warning** | SQL Server | `CREATE INDEX` in SQL without `WITH (ONLINE = ON)` *(edition-aware for Standard vs Azure/Enterprise; EF Core's own `CreateIndex(...)` is not reported)* |
 | `SMG006` | **Warning** | All | `ALTER COLUMN` / `AlterColumn<...>` table-rebuild & Sch-M lock hazard *(skips EF Core changes known to be quick on SQL Server and PostgreSQL)* |
 | `SMG007` | **Warning** | All | Foreign key added without a matching index *(cross-migration timeline aware)* |
 | `SMG008` | **Warning** | All | In-place `RenameTable` / `RenameColumn` / `sp_rename` breaking zero-downtime swaps |

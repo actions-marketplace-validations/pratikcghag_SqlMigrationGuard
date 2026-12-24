@@ -6,7 +6,7 @@ tags: dotnet, efcore, sqlserver, devops
 canonical_url: https://github.com/pratikcghag/SqlMigrationGuard
 ---
 
-After 11 years of shipping enterprise `.NET` and SQL Server systems, the nastiest production incidents I have seen almost never came from C# logic bugs. They came from a 4-line database migration that passed every local test against an empty database and then locked a 20M-row table during a rolling deploy.
+A 4-line database migration can pass every local test on an empty database, then lock a 20M-row table during a rolling deploy. It's easy to miss in code review.
 
 The usual suspects:
 - `DropColumn` while old App Service / Kubernetes pods are still querying that column
@@ -14,7 +14,7 @@ The usual suspects:
 - `CREATE INDEX` without `WITH (ONLINE = ON)` (SQL Server) or `CONCURRENTLY` (PostgreSQL)
 - Raw `migrationBuilder.Sql("TRUNCATE TABLE ...")` or `UPDATE` without a `WHERE` clause hiding inside an otherwise innocent EF Core migration
 
-Rails has `strong_migrations`. PostgreSQL has `squawk`. `.NET` / EF Core had no dedicated open-source equivalent — so I built **[SqlMigrationGuard](https://github.com/pratikcghag/SqlMigrationGuard)** (`dotnet tool install -g SqlMigrationGuard`).
+Rails has `strong_migrations`. PostgreSQL has `squawk`. **[SqlMigrationGuard](https://github.com/pratikcghag/SqlMigrationGuard)** does the same kind of job for .NET and EF Core (`dotnet tool install -g SqlMigrationGuard`).
 
 ## Why Regex Isn't Enough
 

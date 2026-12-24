@@ -17,7 +17,7 @@ if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
 
 if (args[0] is "-v" or "--version")
 {
-    Console.WriteLine("SqlMigrationGuard 4.1.3");
+    Console.WriteLine("SqlMigrationGuard 4.1.4");
     return 0;
 }
 
@@ -362,7 +362,7 @@ static int RunInit(string[] initArgs)
                   migration-safety:
                     runs-on: ubuntu-latest
                     steps:
-                      - uses: actions/checkout@v4
+                      - uses: actions/checkout@v5
                         with:
                           fetch-depth: 0
 
@@ -378,7 +378,7 @@ static int RunInit(string[] initArgs)
 
                       - name: Upload SARIF to GitHub Code Scanning
                         if: always()
-                        uses: github/codeql-action/upload-sarif@v3
+                        uses: github/codeql-action/upload-sarif@v4
                         with:
                           sarif_file: ${{ steps.sqlguard.outputs.sarif-file }}
                 """;
@@ -431,7 +431,7 @@ static SqlGuardConfig BuildConfig(
 static void PrintHelp()
 {
     Console.WriteLine("""
-        SqlMigrationGuard 4.1.3: Roslyn + ScriptDom Migration Safety CLI, Baseline & Governance Engine, Planner & MCP Server
+        SqlMigrationGuard 4.1.4: Roslyn + ScriptDom Migration Safety CLI, Baseline & Governance Engine, Planner & MCP Server
 
         Usage:
           sqlguard scan <path> [options]       Scan EF Core (.cs) and SQL (.sql) migrations

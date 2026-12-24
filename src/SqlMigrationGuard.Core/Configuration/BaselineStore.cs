@@ -89,8 +89,9 @@ public sealed class BaselineStore
 
     public bool IsSuppressed(MigrationFinding finding)
     {
-        var entry = CreateEntry(finding, BaseDirectory);
-        return _fingerprints.Contains(entry.Fingerprint);
+        // Up to 4.1.0, a scan started with a relative path stored only the file name. Those files still count.
+        return _fingerprints.Contains(CreateEntry(finding, BaseDirectory).Fingerprint)
+            || _fingerprints.Contains(CreateEntryForPath(finding, Path.GetFileName(finding.FilePath)).Fingerprint);
     }
 
     public AnalysisReport FilterReport(AnalysisReport report)
@@ -111,7 +112,11 @@ public sealed class BaselineStore
 
     public static BaselineEntry CreateEntry(MigrationFinding finding, string baseDirectory)
     {
-        var relPath = NormalizeRelativePath(finding.FilePath, baseDirectory);
+        return CreateEntryForPath(finding, NormalizeRelativePath(finding.FilePath, baseDirectory));
+    }
+
+    private static BaselineEntry CreateEntryForPath(MigrationFinding finding, string relPath)
+    {
         var snippet = (finding.CodeSnippet ?? string.Empty).Trim();
         var raw = $"{finding.RuleId.ToUpperInvariant()}|{relPath.ToLowerInvariant()}|{snippet}";
         var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
@@ -123,12 +128,9 @@ public sealed class BaselineStore
     {
         try
         {
-            if (Path.IsPathRooted(filePath))
-            {
-                var rel = Path.GetRelativePath(baseDirectory, filePath).Replace('\\', '/');
-                if (!rel.StartsWith("../", StringComparison.Ordinal))
-                    return rel;
-            }
+            var rel = Path.GetRelativePath(baseDirectory, Path.GetFullPath(filePath)).Replace('\\', '/');
+            if (!rel.StartsWith("../", StringComparison.Ordinal))
+                return rel;
         }
         catch
         {

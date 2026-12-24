@@ -207,7 +207,7 @@ public sealed class V20AstAndPlannerTests
         var server = new McpStdioServer(_analyzer);
 
         var initResp = server.HandleJsonRpcMessage("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}""");
-        Assert.Contains("4.1.0", initResp);
+        Assert.Contains("4.1.2", initResp);
 
         var listResp = server.HandleJsonRpcMessage("""{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}""");
         Assert.Contains("plan_safe_migration", listResp);

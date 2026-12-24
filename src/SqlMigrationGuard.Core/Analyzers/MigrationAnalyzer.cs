@@ -26,7 +26,7 @@ public sealed class MigrationAnalyzer
         else if (Directory.Exists(path))
         {
             var candidateFiles = Directory.EnumerateFiles(path, "*.*", SearchOption.AllDirectories)
-                .Where(f => !ShouldSkipPath(f))
+                .Where(f => !ShouldSkipPath(f) && !ScriptPath.IsUndoScript(f))
                 .Where(f =>
                 {
                     var ext = Path.GetExtension(f);
@@ -34,7 +34,7 @@ public sealed class MigrationAnalyzer
                         || ext.Equals(".sql", StringComparison.OrdinalIgnoreCase);
                 });
 
-            report = AnalyzeFiles(candidateFiles, config);
+            report = AnalyzeFiles(candidateFiles, config, scanRoot: path);
         }
         else
         {
@@ -47,20 +47,23 @@ public sealed class MigrationAnalyzer
     public AnalysisReport AnalyzeGitDiff(string repoPath, string diffBase, SqlGuardConfig? config = null, bool applyBaseline = true)
     {
         config ??= SqlGuardConfig.DiscoverOrDefault(repoPath);
-        var changedFiles = GitDiffResolver.GetChangedMigrationFiles(repoPath, diffBase);
+        var changedFiles = GitDiffResolver.GetChangedMigrationFiles(repoPath, diffBase).Where(f => !ScriptPath.IsUndoScript(f));
         var report = AnalyzeFiles(changedFiles, config);
         return ApplyConfiguredBaseline(report, config, applyBaseline);
     }
 
-    public AnalysisReport AnalyzeFiles(IEnumerable<string> filePaths, SqlGuardConfig? config = null)
+    public AnalysisReport AnalyzeFiles(IEnumerable<string> filePaths, SqlGuardConfig? config = null) =>
+        AnalyzeFiles(filePaths, config ?? SqlGuardConfig.Default, scanRoot: null);
+
+    private AnalysisReport AnalyzeFiles(IEnumerable<string> filePaths, SqlGuardConfig config, string? scanRoot)
     {
-        config ??= SqlGuardConfig.Default;
         var scannedFiles = new List<string>();
         var allFindings = new List<MigrationFinding>();
 
         // One history per folder. Projects often keep the same migrations once per database provider or
         // DbContext, each in its own folder, and those describe separate databases.
         var timelines = new Dictionary<string, SchemaTimeline>(StringComparer.OrdinalIgnoreCase);
+        var folderEngines = new Dictionary<string, ScriptEngine>(StringComparer.OrdinalIgnoreCase);
 
         // Sort chronologically by filename so cross-migration schema timeline tracks tables & indexes in order.
         var orderedFiles = filePaths
@@ -83,7 +86,17 @@ public sealed class MigrationAnalyzer
             if (!timelines.TryGetValue(folder, out var timeline))
                 timelines[folder] = timeline = new SchemaTimeline();
             parsed.PriorTimeline = timeline;
-            allFindings.AddRange(EvaluateParsed(file, content, kind.Value, parsed, config));
+
+            // A dialect the user chose wins over what the path says.
+            var engine = ScriptEngine.Unknown;
+            if (config.Dialect == DatabaseDialect.All)
+            {
+                engine = ScriptPath.EngineOfFileName(file);
+                if (engine == ScriptEngine.Unknown && !folderEngines.TryGetValue(folder, out engine))
+                    folderEngines[folder] = engine = ScriptPath.EngineOfFolder(folder, scanRoot);
+            }
+
+            allFindings.AddRange(EvaluateParsed(file, content, kind.Value, parsed, config, engine));
             timeline.RecordMigration(file, parsed);
         }
 
@@ -104,7 +117,7 @@ public sealed class MigrationAnalyzer
     {
         config ??= SqlGuardConfig.Default;
         var parsed = RuleCatalog.ParseForKind(content, kind);
-        return EvaluateParsed(fileName, content, kind, parsed, config);
+        return EvaluateParsed(fileName, content, kind, parsed, config, ScriptEngine.Unknown);
     }
 
     private static AnalysisReport ApplyConfiguredBaseline(AnalysisReport report, SqlGuardConfig config, bool applyBaseline)
@@ -121,7 +134,8 @@ public sealed class MigrationAnalyzer
         string content,
         MigrationFileKind kind,
         ParsedMigration parsed,
-        SqlGuardConfig config)
+        SqlGuardConfig config,
+        ScriptEngine engine)
     {
         var findings = new List<MigrationFinding>();
 
@@ -136,6 +150,9 @@ public sealed class MigrationAnalyzer
             {
                 continue;
             }
+
+            if (!ScriptPath.RuleApplies(rule.SupportedDialect, engine))
+                continue;
 
             var effectiveSeverity = config.ResolveSeverity(rule.Metadata.Id, rule.Metadata.DefaultSeverity);
             foreach (var rawFinding in rule.Evaluate(fileName, content, kind, parsed))

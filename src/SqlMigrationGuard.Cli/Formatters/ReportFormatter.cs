@@ -178,7 +178,7 @@ public static class ReportFormatter
                         driver = new
                         {
                             name = "SqlMigrationGuard",
-                            version = "4.1.0",
+                            version = "4.1.1",
                             informationUri = "https://pratikcghag.github.io/SqlMigrationGuard/",
                             rules = RuleCatalog.All.Select(r => new
                             {
@@ -228,9 +228,9 @@ public static class ReportFormatter
 
         var sb = new StringBuilder();
         sb.AppendLine("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">");
-        sb.AppendLine("<title>SqlMigrationGuard v4.1.0 Risk Report</title>");
+        sb.AppendLine("<title>SqlMigrationGuard v4.1.1 Risk Report</title>");
         sb.AppendLine("<style>body{font-family:system-ui,-apple-system,sans-serif;background:#0b1120;color:#e2e8f0;margin:0;padding:32px;line-height:1.5} .wrap{max-width:1040px;margin:0 auto} .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:24px 0} .card{background:#111827;border:1px solid #1f2937;border-radius:12px;padding:18px} .num{font-size:28px;font-weight:700} .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700} .err{background:#7f1d1d;color:#fecaca} .warn{background:#78350f;color:#fde68a} .info{background:#1e3a8a;color:#bfdbfe} .item{background:#111827;border:1px solid #1f2937;border-radius:12px;padding:18px;margin-bottom:14px} pre{background:#020617;border:1px solid #1e293b;border-radius:8px;padding:12px;overflow-x:auto;font-size:13px} details{margin-top:10px} summary{cursor:pointer;color:#38bdf8;font-weight:600}</style></head><body><div class=\"wrap\">");
-        sb.AppendLine($"<h1>SqlMigrationGuard v4.1.0 Report <span class=\"badge\" style=\"background:{riskColor};color:#0b1120;margin-left:8px\">{riskLabel} ({riskScore}/100)</span></h1>");
+        sb.AppendLine($"<h1>SqlMigrationGuard v4.1.1 Report <span class=\"badge\" style=\"background:{riskColor};color:#0b1120;margin-left:8px\">{riskLabel} ({riskScore}/100)</span></h1>");
         sb.AppendLine($"<div class=\"cards\"><div class=\"card\"><div>Scanned Files</div><div class=\"num\">{report.ScannedFiles.Count}</div></div><div class=\"card\"><div>Errors</div><div class=\"num\" style=\"color:#f87171\">{report.ErrorCount}</div></div><div class=\"card\"><div>Warnings</div><div class=\"num\" style=\"color:#fbbf24\">{report.WarningCount}</div></div><div class=\"card\"><div>Info</div><div class=\"num\" style=\"color:#60a5fa\">{report.InfoCount}</div></div></div>");
 
         if (report.Findings.Count == 0)
